@@ -1,0 +1,1930 @@
+/**
+ * board_game v3 — 登入 UID、云端逐日活跃度、勋章圈数、自动投掷、倍数骰子等
+ * v3.4：论坛抓取按本机日期锁定活动区间；非活动期输入 SSTM 解锁自选日期；签到按钮文案调整
+ * v3.5：主画面可纵向滚动，窄宽度/矮视窗下可滚动到「更新/存档/读档」按钮
+ */
+(function(){
+  'use strict';
+  var BG_V3_VERSION = 'v3.5';
+  var BG_ACTIVITY_SHEET = '大富翁返乡活跃度';
+  var BG_LOGIN_UID_KEY = 'boardGameLoginUid_v1';
+  var BG_LOGIN_ID_UID_MAP = 'boardGameIdUidMap_v1';
+  var BG_SAVE_XLSX_PASSWORD = 'sstm';
+  var FORUM_FETCH_MS_BG = 90000;
+  var SEISO_CAP = 5000, FEATHER_CAP = 2000;
+  var LAP_MILESTONES = [5, 15, 30, 45, 60, 75, 90];
+  var BG_SPRITE_XLSX = 'images/IMG.xlsx';
+  // 5 的倍数圈切换背景；第 0~4 圈使用最后一张，之后按列表循环。
+  var LAP_BACKGROUNDS = [
+    'https://s.sstmlt.com/img/2026/11/08/-44854bc05d890d30b.jpeg',
+    'https://s.sstmlt.com/img/2026/11/08/-88040a899d9f3756b.jpeg',
+    'https://s.sstmlt.com/img/2026/11/08/-77c789eae06c51577.jpeg',
+    'https://s.sstmlt.com/img/2026/11/08/-310791c03e57aaf00.jpeg',
+    'https://s.sstmlt.com/img/2026/11/08/-15d5225fe1396c58a.jpeg',
+    'https://s.sstmlt.com/img/2026/11/08/-57a4f165d890e02da.jpeg',
+    'https://s.sstmlt.com/img/2026/11/08/-95df98e910aeda77a.jpeg',
+    'https://s.sstmlt.com/img/2026/11/08/-6d56d7ceef0656cd6.jpeg'
+  ];
+  var LAP_BACKGROUND_INITIAL = LAP_BACKGROUNDS[LAP_BACKGROUNDS.length - 1];
+  var _appliedLapBackground = '';
+  var _preloadedLapBackgrounds = false;
+
+  function todayISO(){ return new Date().toISOString().slice(0, 10); }
+  function monthStartISO(){
+    var n = new Date();
+    return n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-01';
+  }
+  function localDateISO_(d){
+    if(!d && window.BG_TEST_TODAY && /^\d{4}-\d{2}-\d{2}$/.test(window.BG_TEST_TODAY)) return window.BG_TEST_TODAY;
+    var n = d || new Date();
+    return n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-' + String(n.getDate()).padStart(2, '0');
+  }
+  var BG_FETCH_PERIODS_ = [
+    { start: '2026-11-24', end: '2026-12-24' },
+    { start: '2026-12-25', end: '2027-01-25' }
+  ];
+  function getFetchPeriodRule_(){
+    var today = localDateISO_();
+    for(var i = 0; i < BG_FETCH_PERIODS_.length; i++){
+      var p = BG_FETCH_PERIODS_[i];
+      if(today >= p.start && today <= p.end) return { locked: true, start: p.start, end: p.end, today: today };
+    }
+    return { locked: false, today: today };
+  }
+  window.BG_getFetchPeriodRule_ = getFetchPeriodRule_;
+  window.BG_localDateISO_ = localDateISO_;
+  function getLoginUid_(){
+    return String(localStorage.getItem(BG_LOGIN_UID_KEY) || G.forumUid || '').trim();
+  }
+  function saveLoginMap_(id, uid){
+    if(!id || !uid) return;
+    try{
+      var map = JSON.parse(localStorage.getItem(BG_LOGIN_ID_UID_MAP) || '{}');
+      map[id] = String(uid);
+      localStorage.setItem(BG_LOGIN_ID_UID_MAP, JSON.stringify(map));
+      localStorage.setItem(BG_LOGIN_UID_KEY, String(uid));
+    }catch(e){}
+  }
+
+  G.forumUid = G.forumUid || getLoginUid_() || '';
+  G.lap = G.lap || 0;
+  G.forumRemainder = G.forumRemainder || { replies: 0, citations: 0 };
+  G.manualEarnedSnap = G.manualEarnedSnap || null;
+  G.medals = G.medals || { permCurrent: false, legacyChances: 0, letter30d: 0, current30d: 0, tentacle30d: 0, log: [] };
+  if(G.medals.tentacle30d == null) G.medals.tentacle30d = 0;
+  G.autoRoll = false;
+  G.effectSkip = false;
+  G.autoUseItems = false;
+  G.diceMult = 1;
+  G._ovAllowAutoSkip = false;
+  G._v3Unlocked = G._v3Unlocked || { mult2: false, dice68: false, multHigh: false, dice1012: false };
+
+  function _bgGasJsonp_(params, timeout){
+    return new Promise(function(resolve, reject){
+      var cb = 'bg_cb_' + Date.now() + '_' + Math.floor(Math.random() * 9999);
+      var tid = setTimeout(function(){
+        try{ delete window[cb]; }catch(e){}
+        var sc = document.getElementById(cb + '_s'); if(sc) sc.remove();
+        reject(new Error('timeout'));
+      }, timeout || FORUM_FETCH_MS_BG);
+      window[cb] = function(data){
+        clearTimeout(tid);
+        try{ delete window[cb]; }catch(e){}
+        var sc = document.getElementById(cb + '_s'); if(sc) sc.remove();
+        if(data && data.ok) resolve(data);
+        else reject(new Error((data && data.error) || 'err'));
+      };
+      var qs = Object.keys(params).map(function(k){ return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]); }).join('&');
+      var s = document.createElement('script');
+      s.id = cb + '_s';
+      s.src = GAS_URL + '?' + qs + '&callback=' + cb + '&_t=' + Date.now();
+      s.onerror = function(){ clearTimeout(tid); try{ delete window[cb]; }catch(e){} s.remove(); reject(new Error('load_fail')); };
+      document.head.appendChild(s);
+    });
+  }
+
+  async function fetchActivityAll_(uid){
+    if(!GAS_URL || !uid) return { sumR: 0, sumC: 0, rows: [], dayCount: 0 };
+    try{
+      var data = await _bgGasJsonp_({
+        action: 'activity_fetch', uid: String(uid),
+        startDate: '', endDate: '', sheet: BG_ACTIVITY_SHEET
+      }, FORUM_FETCH_MS_BG);
+      var rows = (data && data.rows) ? data.rows : [];
+      var sumR = 0, sumC = 0, dayCount = 0;
+      rows.forEach(function(r){
+        var d = String(r.date || '').slice(0, 10);
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
+        sumR += parseInt(r.replies, 10) || 0;
+        sumC += parseInt(r.citations, 10) || 0;
+        dayCount++;
+      });
+      return { sumR: sumR, sumC: sumC, rows: rows, dayCount: dayCount };
+    }catch(e){ return { sumR: 0, sumC: 0, rows: [], dayCount: 0 }; }
+  }
+
+  function mergeByDay_(fullByDay, cloudRows, startDate, endDate){
+    var existing = {};
+    (cloudRows || []).forEach(function(r){
+      var d = String(r.date || '').slice(0, 10);
+      if(d) existing[d] = { replies: parseInt(r.replies, 10) || 0, citations: parseInt(r.citations, 10) || 0 };
+    });
+    var netByDay = {}, skippedDates = [], updatedDates = [];
+    var netR = 0, netC = 0;
+    function enumerate_(s, e){
+      var out = [], d = new Date(s + 'T12:00:00'), end = new Date(e + 'T12:00:00');
+      while(d <= end){ out.push(d.toISOString().slice(0, 10)); d.setDate(d.getDate() + 1); }
+      return out;
+    }
+    enumerate_(startDate, endDate).forEach(function(d){
+      var scraped = fullByDay[d] || { replies: 0, citations: 0 };
+      var cloud = existing[d];
+      if(!cloud){
+        if(scraped.replies || scraped.citations){
+          netByDay[d] = { replies: scraped.replies, citations: scraped.citations };
+          netR += scraped.replies; netC += scraped.citations;
+        }
+        return;
+      }
+      var dR = Math.max(0, scraped.replies - cloud.replies);
+      var dC = Math.max(0, scraped.citations - cloud.citations);
+      if(dR <= 0 && dC <= 0){ skippedDates.push(d); return; }
+      netByDay[d] = { replies: Math.max(scraped.replies, cloud.replies), citations: Math.max(scraped.citations, cloud.citations) };
+      netR += dR; netC += dC; updatedDates.push(d);
+    });
+    return { netByDay: netByDay, netR: netR, netC: netC, skippedDates: skippedDates, updatedDates: updatedDates };
+  }
+
+  function addMedalLog_(name, icon){
+    G.medals.log.unshift({ name: name, icon: icon || '🏅', at: new Date().toISOString() });
+    if(G.medals.log.length > 80) G.medals.log.length = 80;
+    renderRewardPanel_();
+    if(typeof logBoardRewardToGAS_ === 'function'){
+      logBoardRewardToGAS_(name, 'medal', 1, (G.medals.log || []).length);
+    }
+  }
+
+  function onLapComplete_(){
+    G.lap = (G.lap || 0) + 1;
+    var lap = G.lap;
+    updateLapUI_();
+    if(lap === 5 && !G.medals.permCurrent){
+      G.medals.permCurrent = true;
+      addMedalLog_('永久本期勋章', '🏅');
+      try{ if(typeof window.noteMGTotal_ === 'function') window.noteMGTotal_('medalCurrentPermanent', 1); }catch(e){}
+      showV3Alert_('🏅 圈数奖励', '完成第 <b>5</b> 圈！获得<strong>永久本期勋章</strong>。');
+    }
+    if(LAP_MILESTONES.indexOf(lap) >= 0 && lap !== 5){
+      G.medals.legacyChances = (G.medals.legacyChances || 0) + 1;
+      addMedalLog_('往期勋章兑换机会 ×1', '🎖');
+      showV3Alert_('🎖 圈数奖励', '完成第 <b>' + lap + '</b> 圈！获得<strong>往期勋章兑换机会</strong>一次。');
+    }
+    if(lap >= 5 && lap % 5 === 0){
+      shuffleBoardEffects_();
+      showV3Alert_('🔄 地图变动', '第 <b>' + lap + '</b> 圈：所有格子效果必定换位；奖励数值必定增减（不低于初始值）；跳转/退后/冻结数值必定变化！');
+    }
+    if(lap === 5){
+      G._v3Unlocked.mult2 = true;
+      G._v3Unlocked.dice68 = true;
+      showV3Alert_('⚡ 功能解锁', '第 5 圈起：可使用骰子倍数 x2～x5；地图有机会掉落 d6/d8。');
+      updateMultUI_();
+    }
+    if(lap === 10){
+      G._v3Unlocked.multHigh = true;
+      G._v3Unlocked.dice1012 = true;
+      showV3Alert_('⚡ 功能解锁', '第 10 圈起：解锁 x8/x10/x12/x15；地图有机会掉落 d10/d12。');
+      updateMultUI_();
+    }
+    saveV3State_();
+  }
+
+  function randInt_(min, max){
+    return Math.floor(Math.random() * (max - min + 1)) + min;
+  }
+
+  function rewardParts_(cell){
+    var text = String(cell.name || '').trim();
+    var m = text.match(/^(节操|羽毛)\+(\d+)$/);
+    if(!m) m = String(cell.desc || '').match(/(节操|羽毛)\+(\d+)/);
+    if(!m) return null;
+    return { kind: m[1], amount: parseInt(m[2], 10) || 0 };
+  }
+
+  function captureEffect_(cell){
+    var eff = {
+      type: cell.type, name: cell.name, desc: cell.desc,
+      steps: cell.steps, freeze: cell.freeze, jump_to: cell.jump_to
+    };
+    if(cell.type === '奖励'){
+      var rp = rewardParts_(cell);
+      if(rp){
+        eff.rewardKind = rp.kind;
+        eff.rewardAmount = rp.amount;
+        // 记录该类奖励最初设定的数值，后续减少时不能低于它。
+        eff.rewardBase = parseInt(cell.rewardBase, 10) || rp.amount;
+      }
+    }
+    return eff;
+  }
+
+  function applyEffect_(cell, eff){
+    cell.type = eff.type; cell.name = eff.name; cell.desc = eff.desc;
+    delete cell.steps; delete cell.freeze; delete cell.jump_to;
+    delete cell.rewardKind; delete cell.rewardBase; delete cell.rewardAmount;
+    if(eff.steps != null) cell.steps = eff.steps;
+    if(eff.freeze != null) cell.freeze = eff.freeze;
+    if(eff.jump_to != null) cell.jump_to = eff.jump_to;
+    if(eff.type === '奖励' && eff.rewardKind){
+      cell.rewardKind = eff.rewardKind;
+      cell.rewardAmount = eff.rewardAmount;
+      cell.rewardBase = eff.rewardBase;
+    }
+  }
+
+  function tuneRewardEffect_(eff){
+    if(eff.type !== '奖励' || !eff.rewardKind) return;
+    var amount = parseInt(eff.rewardAmount, 10) || 0;
+    var base = parseInt(eff.rewardBase, 10) || amount;
+    var delta = [5, 10, 15, 20][randInt_(0, 3)];
+    // 每 5 圈必定变化：还在初始值时只能增加；已经高于初始值时，增减各半。
+    if(amount > base && Math.random() < 0.5) amount = Math.max(base, amount - delta);
+    else amount = amount + delta;
+    // 极端数据保护：确保本次数值确实发生变化。
+    if(amount === (parseInt(eff.rewardAmount, 10) || 0)) amount += delta;
+    eff.rewardAmount = amount;
+    eff.name = eff.rewardKind + '+' + amount;
+    eff.desc = '获得' + amount + eff.rewardKind;
+  }
+
+  function tuneHazardEffect_(eff){
+    if(eff.type === '跳转' && eff.jump_to != null){
+      var target = parseInt(eff.jump_to, 10) || 1;
+      var maxTarget = BOARD.length - 1;
+      var inc = randInt_(2, 8);
+      // 未到最后一格时继续增加并封顶；已经在最后一格时按增加量绕回前面，保证数值必定变化。
+      if(target >= maxTarget) target = ((target + inc - 1) % maxTarget) + 1;
+      else target = Math.min(maxTarget, target + inc);
+      eff.jump_to = target;
+      eff.name = '跳→' + target;
+      eff.desc = '跳到格子' + target;
+    } else if(eff.type === '惩罚' && eff.steps != null){
+      var mag = Math.abs(parseInt(eff.steps, 10) || 0) + randInt_(2, 8);
+      eff.steps = -mag;
+      eff.name = '退后' + mag + '格';
+      eff.desc = '退后' + mag + '格';
+    } else if(eff.type === '冻结'){
+      var freeze = (parseInt(eff.freeze, 10) || 1) + randInt_(2, 8);
+      eff.freeze = freeze;
+      eff.name = '冻结' + freeze;
+      eff.desc = '冻结' + freeze + '回合，可消耗骰子解冻';
+    }
+  }
+
+  function shuffleBoardEffects_(){
+    var cells = BOARD.filter(function(c){ return c.id !== 0; });
+    var effects = cells.map(captureEffect_);
+    // Sattolo 洗牌：生成一个循环置换，保证每个效果都移动到别的格子，不会原地不动。
+    for(var i = effects.length - 1; i > 0; i--){
+      var j = Math.floor(Math.random() * i);
+      var tmp = effects[i]; effects[i] = effects[j]; effects[j] = tmp;
+    }
+    effects.forEach(function(eff){
+      tuneRewardEffect_(eff);
+      tuneHazardEffect_(eff);
+    });
+    cells.forEach(function(c, i){ applyEffect_(c, effects[i]); });
+    if(document.getElementById('screen-main').classList.contains('active')){
+      buildBoard(); hlCell(G.pos); charMove(G.pos, true);
+    }
+  }
+
+  function rollRewardDiceDrop_(){
+    if(G.lap < 5) return;
+    var r = Math.random();
+    if(G.lap >= 10 && r < 0.06){ G.dice[10] = (G.dice[10] || 0) + 1; setMsg('奖励掉落：d10 ×1'); saveBalance(); return; }
+    if(G.lap >= 10 && r < 0.11){ G.dice[12] = (G.dice[12] || 0) + 1; setMsg('奖励掉落：d12 ×1'); saveBalance(); return; }
+    if(r < 0.1){ G.dice[6] = (G.dice[6] || 0) + 1; setMsg('奖励掉落：d6 ×1'); saveBalance(); return; }
+    if(r < 0.18){ G.dice[8] = (G.dice[8] || 0) + 1; setMsg('奖励掉落：d8 ×1'); saveBalance(); return; }
+  }
+
+  function countBackpack_(type){
+    return G.backpack.filter(function(i){ return i.type === type; }).length;
+  }
+  function addWarmthCharm_(){
+    G.backpack.push({ type: 'warmth', name: '保暖符' });
+    updateBackpackBtn(); syncBackpack(); renderWarmthBar_();
+  }
+
+  function lapsCrossedOnJump_(from, to){
+    if(from === to) return 0;
+    if(to === 0) return 1;
+    if(from > to && (from - to) >= Math.floor(BOARD.length / 2)) return 1;
+    return 0;
+  }
+  function recordLapsOnJump_(from, to){
+    var n = lapsCrossedOnJump_(from, to);
+    for(var i = 0; i < n; i++) onLapComplete_();
+  }
+
+  function tryAutoUsePeaceOnPenalty_(){
+    if(!G.autoUseItems || !G.effectSkip || !G.autoRoll) return false;
+    if(typeof countBackpackPeace_ !== 'function' || countBackpackPeace_() <= 0) return false;
+    return usePeaceCharm_();
+  }
+
+  function tryAutoUnfreeze_(){
+    if(G.frozen <= 0) return false;
+    if(G.autoUseItems && countBackpack_('warmth') > 0){
+      var idx = G.backpack.findIndex(function(i){ return i.type === 'warmth'; });
+      if(idx >= 0){ G.backpack.splice(idx, 1); G.frozen = Math.max(0, G.frozen - 1); }
+      updateBackpackBtn(); syncBackpack(); renderWarmthBar_(); setMsg('自动使用保暖符解冻'); return true;
+    }
+    var remR = G.forumRemainder.replies || 0, remC = G.forumRemainder.citations || 0;
+    if(remR >= 5){ G.forumRemainder.replies = remR - 5; G.frozen = Math.max(0, G.frozen - 1); updateForumRemainderUI_(); setMsg('自动消耗 5 回复解冻'); return true; }
+    if(remC >= 1){ G.forumRemainder.citations = remC - 1; G.frozen = Math.max(0, G.frozen - 1); updateForumRemainderUI_(); setMsg('自动消耗 1 被引用解冻'); return true; }
+    return false;
+  }
+
+  function updateForumRemainderUI_(){
+    var el = document.getElementById('bg-forum-remainder');
+    if(!el) return;
+    var r = G.forumRemainder.replies || 0, c = G.forumRemainder.citations || 0;
+    el.textContent = (r || c) ? ('未兑换：回复 ' + r + ' · 被引用 ' + c) : '';
+    el.style.display = (r || c) ? 'block' : 'none';
+  }
+
+  function renderWarmthBar_(){
+    if(typeof updateBackpackBtn === 'function') updateBackpackBtn();
+  }
+
+  function renderRewardPanel_(){
+    var list = document.getElementById('bg-reward-list');
+    if(!list) return;
+    var chips = [];
+    chips.push('节操' + (G.rewards.seiso || 0));
+    chips.push('羽毛' + (G.rewards.feather || 0));
+    if(G.medals.permCurrent) chips.push('🏅永久本期');
+    if(G.medals.legacyChances) chips.push('往期×' + G.medals.legacyChances);
+    if(G.medals.current30d) chips.push('本期30天' + G.medals.current30d);
+    if(G.medals.letter30d) chips.push('字母30天' + G.medals.letter30d);
+    chips.push('第' + (G.lap || 0) + '圈');
+    (G.medals.log || []).slice(0, 4).forEach(function(x){
+      chips.push((x.icon || '') + (x.name || '').slice(0, 8));
+    });
+    list.innerHTML = chips.map(function(t){
+      return '<span class="bg-rw-chip">' + t + '</span>';
+    }).join('');
+    var fl = document.getElementById('bg-reward-text');
+    if(fl) fl.textContent = '节操 ' + (G.rewards.seiso || 0) + ' · 羽毛 ' + (G.rewards.feather || 0);
+  }
+
+  function lapBackgroundUrl_(lap){
+    lap = Math.max(0, parseInt(lap, 10) || 0);
+    if(lap < 5) return LAP_BACKGROUND_INITIAL;
+    var index = Math.floor(lap / 5) - 1;
+    return LAP_BACKGROUNDS[index % LAP_BACKGROUNDS.length];
+  }
+
+  function preloadLapBackgrounds_(){
+    if(_preloadedLapBackgrounds) return;
+    _preloadedLapBackgrounds = true;
+    LAP_BACKGROUNDS.forEach(function(url){
+      try{ var img = new Image(); img.src = url; }catch(e){}
+    });
+  }
+
+  function updateLapBackground_(){
+    preloadLapBackgrounds_();
+    var body = document.body;
+    if(!body) return;
+    var url = lapBackgroundUrl_(G.lap || 0);
+    if(_appliedLapBackground === url) return;
+    _appliedLapBackground = url;
+    body.style.backgroundImage = 'url("' + url + '")';
+    body.style.backgroundSize = 'cover';
+    body.style.backgroundPosition = 'center center';
+    body.style.backgroundRepeat = 'no-repeat';
+    body.style.backgroundAttachment = 'fixed';
+    body.style.backgroundColor = '#0f0c29';
+  }
+
+  function updateLapUI_(){
+    var el = document.getElementById('p-lap');
+    if(el) el.textContent = '第 ' + (G.lap || 0) + ' 圈';
+    updateLapBackground_();
+  }
+
+  function updateMultUI_(){
+    var sel = document.getElementById('dice-mult-select');
+    if(!sel) return;
+    Array.prototype.forEach.call(sel.options, function(opt){
+      var v = parseInt(opt.value, 10);
+      var ok = v === 1;
+      if(v >= 2 && v <= 5) ok = G.lap >= 5;
+      if(v >= 8) ok = G.lap >= 10;
+      opt.disabled = !ok;
+      opt.hidden = !ok && v > 1;
+    });
+    if(sel.selectedOptions[0] && sel.selectedOptions[0].disabled){ sel.value = '1'; G.diceMult = 1; }
+    var row = document.getElementById('dice-mult-row');
+    if(row) row.style.display = G.lap >= 5 ? 'flex' : 'none';
+  }
+
+  function saveV3State_(){
+    if(!G.userId) return;
+    try{
+      localStorage.setItem('bgame_v3_' + G.userId, JSON.stringify({
+        lap: G.lap, forumRemainder: G.forumRemainder,
+        manualEarnedSnap: G.manualEarnedSnap, medals: G.medals,
+        forumUid: G.forumUid, unlocked: G._v3Unlocked
+      }));
+    }catch(e){}
+    if(typeof saveBoardV3ToGAS_ === 'function') saveBoardV3ToGAS_();
+  }
+  function loadV3State_(uid){
+    try{
+      var o = JSON.parse(localStorage.getItem('bgame_v3_' + uid) || 'null');
+      if(!o) return;
+      if(o.lap != null) G.lap = o.lap;
+      if(o.forumRemainder) G.forumRemainder = o.forumRemainder;
+      if(o.manualEarnedSnap) G.manualEarnedSnap = o.manualEarnedSnap;
+      if(o.medals) G.medals = Object.assign(G.medals, o.medals);
+      if(o.forumUid) G.forumUid = o.forumUid;
+      if(o.unlocked) G._v3Unlocked = Object.assign(G._v3Unlocked, o.unlocked);
+    }catch(e){}
+  }
+
+  function showV3Alert_(title, html){
+    return new Promise(function(resolve){
+      var ov = document.getElementById('v3-alert-overlay');
+      if(!ov){ alert(title); resolve(); return; }
+      document.getElementById('v3-alert-title').textContent = title;
+      document.getElementById('v3-alert-body').innerHTML = html;
+      ov.style.display = 'flex';
+      window._v3AlertResolve = resolve;
+    });
+  }
+  window.closeV3Alert_ = function(){
+    var ov = document.getElementById('v3-alert-overlay');
+    if(ov) ov.style.display = 'none';
+    if(window._v3AlertResolve){ window._v3AlertResolve(); window._v3AlertResolve = null; }
+  };
+  // 供 v3.3 金币/转盘模块等其它闭包调用页面内的统一弹窗。
+  window.showV3Alert_ = showV3Alert_;
+
+  var _tutorialSteps = [
+    { title: '欢迎', body: '大富翁走格子：投骰移动，触发格子效果，用论坛活跃度兑换骰子。' },
+    { title: '论坛数据', body: '登入 UID 后，论坛抓取会写入云端逐日记录；重复日期不会重复计入。' },
+    { title: '圈数奖励', body: '每完成一圈经过起点计数；第 5 圈得永久本期勋章，之后不再发放30天本期勋章，15/30/45…圈得往期兑换机会。' },
+    { title: '冻结与保暖', body: '冻结可用保暖符、5 回复或 1 被引用跳过；保暖符会放入背包。' },
+    { title: '自动投掷', body: '可使用自动投掷与效果跳过；指定任务命运卡仍会停下等待你完成。' }
+  ];
+  async function runTutorial_(){
+    try{ if(localStorage.getItem('boardGameTutorial_v3')) return; }catch(e){}
+    for(var i = 0; i < _tutorialSteps.length; i++){
+      await showV3Alert_(_tutorialSteps[i].title, _tutorialSteps[i].body);
+    }
+    try{ localStorage.setItem('boardGameTutorial_v3', '1'); }catch(e){}
+  }
+
+  // ── 登入 UID ──
+  var _origS1 = s1Confirm;
+  s1Confirm = function(){
+    var id = (document.getElementById('inp-id') || {}).value.trim();
+    var uid = String((document.getElementById('inp-uid') || {}).value || '').trim();
+    if(!id){ document.getElementById('id-err').textContent = '请输入论坛 ID'; return; }
+    if(!uid || isNaN(parseInt(uid, 10))){ document.getElementById('id-err').textContent = '请输入有效 UID（数字）'; return; }
+    G.forumUid = uid;
+    saveLoginMap_(id, uid);
+    _origS1();
+  };
+  window.s1Confirm = s1Confirm;
+
+  function initForumDates_(){
+    var fs = document.getElementById('fff-date-start');
+    var fe = document.getElementById('fff-date-end');
+    var rangeBox = document.getElementById('fff-date-range');
+    var unlockRow = document.getElementById('fff-unlock-row');
+    var unlockInput = document.getElementById('fff-unlock-code');
+    var hint = document.getElementById('fff-date-hint');
+    var rule = getFetchPeriodRule_();
+
+    if(rule.locked){
+      window._fffDateUnlocked = false;
+      if(fs){ fs.value = rule.start; fs.disabled = true; }
+      if(fe){ fe.value = rule.end; fe.disabled = true; }
+      if(rangeBox) rangeBox.style.display = '';
+      if(unlockRow) unlockRow.style.display = 'none';
+      if(hint) hint.innerHTML = '当前为本机日期活动期间，仅抓取 <b>' + rule.start + '</b> ~ <b>' + rule.end + '</b> 的回复。';
+      return;
+    }
+
+    if(fs) fs.disabled = false;
+    if(fe) fe.disabled = false;
+    var unlocked = !!window._fffDateUnlocked;
+    if(rangeBox) rangeBox.style.display = unlocked ? '' : 'none';
+    if(unlockRow) unlockRow.style.display = unlocked ? 'none' : 'flex';
+    if(unlocked){
+      if(fs && !fs.dataset.userTouched) fs.value = monthStartISO();
+      if(fe && !fe.dataset.userTouched) fe.value = localDateISO_();
+      if(hint) hint.innerHTML = '已解锁，可自选日期区间抓取。';
+    }else{
+      if(unlockInput) unlockInput.value = '';
+      if(hint) hint.innerHTML = '当前不在活动期间，请输入 <b>SSTM</b> 解锁日期选择。';
+    }
+  }
+
+  window.fffUnlockDates_ = function(){
+    var input = document.getElementById('fff-unlock-code');
+    var code = input ? String(input.value || '').trim().toUpperCase() : '';
+    if(code !== 'SSTM'){
+      alert('请输入 SSTM 解锁日期选择');
+      if(input) input.focus();
+      return;
+    }
+    window._fffDateUnlocked = true;
+    initForumDates_();
+  };
+
+  var _origFffOpen = fffOpenModal;
+  fffOpenModal = function(isUpdate){
+    initForumDates_();
+    var uid = getLoginUid_();
+    var el = document.getElementById('fff-uid');
+    if(el){ el.value = uid; el.readOnly = true; el.style.opacity = '0.85'; }
+    _origFffOpen(isUpdate);
+    if(el){ el.value = uid; el.readOnly = true; }
+  };
+  window.fffOpenModal = fffOpenModal;
+
+  window.warnBgUidChange_ = function(){ setMsg('要更改 UID 请返回登入画面重新登入'); };
+  fffGetCurrentUid = function(){ return getLoginUid_() || G.forumUid || ''; };
+  window.fffGetCurrentUid = fffGetCurrentUid;
+
+  fffDoFetch = async function(){
+    var uid = parseInt(getLoginUid_(), 10);
+    if(!uid || isNaN(uid)){ alert('登入 UID 无效，请重新登入'); return; }
+    var rule = getFetchPeriodRule_();
+    var startDate, endDate;
+    if(rule.locked){
+      startDate = rule.start;
+      endDate = rule.end;
+      var fs = document.getElementById('fff-date-start');
+      var fe = document.getElementById('fff-date-end');
+      if(fs) fs.value = startDate;
+      if(fe) fe.value = endDate;
+    }else{
+      if(!window._fffDateUnlocked){
+        alert('当前不在活动期间，请先输入 SSTM 解锁日期选择');
+        return;
+      }
+      startDate = (document.getElementById('fff-date-start') || {}).value || '';
+      endDate = (document.getElementById('fff-date-end') || {}).value || '';
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)){
+        alert('请选择有效的开始与结束日期');
+        return;
+      }
+      if(startDate > endDate){
+        alert('开始日期不能晚于结束日期');
+        return;
+      }
+    }
+    fffCloseModal(); fffOpenLoading();
+    try{
+      fffSetStatus('正在获取用户资料...');
+      var slug = await fffGetUsername(uid);
+      fffSetStatus('正在统计回复与被引用...');
+      var raw = await fffScrape(uid, slug, startDate, endDate);
+      fffSetStatus('正在查询云端逐日记录…');
+      var cloud = await fetchActivityAll_(uid);
+      var deduped = mergeByDay_(raw.byDay || {}, cloud.rows, startDate, endDate);
+      fffCloseLoading();
+      var html = '可新增：<b style="color:#FFD93D">' + deduped.netR + '</b> 回复 / <b style="color:#FFD93D">' + deduped.netC + '</b> 被引用';
+      html += '<br><small style="opacity:.65">区间总计 ' + raw.replies + ' / ' + raw.citations + '</small>';
+      if(deduped.skippedDates.length){
+        html += '<br><small style="color:#ffb347">以下日期云端已有记录（仅 +0）：' +
+          deduped.skippedDates.slice(0, 8).map(function(d){ return d.slice(5); }).join('、') + '</small>';
+      }
+      _fffResult = {
+        uid: uid, startDate: startDate, endDate: endDate,
+        rawR: raw.replies, rawC: raw.citations,
+        netR: deduped.netR, netC: deduped.netC,
+        byDay: deduped.netByDay, skippedDates: deduped.skippedDates
+      };
+      window._fffPendingRedeem = true;
+      fffOpenResult(html, '选择兑换方式');
+      var pr = document.getElementById('fff-partial-r');
+      var pc = document.getElementById('fff-partial-c');
+      if(pr) pr.value = String(deduped.netR);
+      if(pc) pc.value = String(deduped.netC);
+      var box = document.getElementById('fff-redeem-partial');
+      if(box) box.style.display = 'none';
+    }catch(err){
+      fffCloseLoading();
+      fffOpenModal(_fffIsUpdate);
+      alert('读取失败：' + err.message);
+    }
+  };
+  window.fffDoFetch = fffDoFetch;
+
+  function applyDiceFromForum_(netR, netC){
+    var res = { 4: 0, 6: 0, 8: 0, 10: 0, 12: 0 };
+    CONFIG.exchanges.forEach(function(ex){
+      var amt = ex.source === 'replies' ? netR : netC;
+      if(amt <= 0 || ex.amount <= 0) return;
+      var n = Math.floor(amt / ex.amount) * ex.dice_count;
+      if(ex.sign === '+') res[ex.dice_type] = (res[ex.dice_type] || 0) + n;
+    });
+    if(_fffIsUpdate){
+      [4, 6, 8, 10, 12].forEach(function(t){ G.dice[t] = (G.dice[t] || 0) + (res[t] || 0); });
+      updateDiceUI(); saveBalance();
+      setMsg('论坛更新：+' + netR + ' 回复 / +' + netC + ' 被引用 已兑换骰子');
+    }else{
+      document.getElementById('inp-replies').value = netR;
+      document.getElementById('inp-citations').value = netC;
+      calcDice();
+    }
+  }
+
+  fffConfirm = function(){
+    fffCloseResult();
+    if(!_fffResult) return;
+    var r = _fffResult;
+    var useR = r.netR, useC = r.netC;
+    if(window._fffPendingRedeem){
+      var choice = window._fffRedeemChoice || 'all';
+      if(choice === 'partial'){
+        useR = Math.min(r.netR, parseInt((document.getElementById('fff-partial-r') || {}).value, 10) || 0);
+        useC = Math.min(r.netC, parseInt((document.getElementById('fff-partial-c') || {}).value, 10) || 0);
+        G.forumRemainder.replies = (G.forumRemainder.replies || 0) + (r.netR - useR);
+        G.forumRemainder.citations = (G.forumRemainder.citations || 0) + (r.netC - useC);
+        updateForumRemainderUI_();
+      }
+      window._fffPendingRedeem = false;
+      window._fffRedeemChoice = null;
+    }
+    Object.keys(r.byDay || {}).forEach(function(d){
+      var c = r.byDay[d];
+      logBoardActivityToGAS_(r.uid, d, c.replies, c.citations);
+    });
+    logForumFetchToGAS_({
+      mode: _fffIsUpdate ? 'board_v3_update' : 'board_v3_start',
+      forum_uid: String(r.uid),
+      reply_count: useR, citation_count: useC,
+      startDate: r.startDate, endDate: r.endDate
+    });
+    applyDiceFromForum_(useR, useC);
+    saveV3State_();
+    updateForumRemainderUI_();
+  };
+  window.fffConfirm = fffConfirm;
+
+  window.fffShowRedeemChoice_ = function(mode){
+    window._fffRedeemChoice = mode;
+    var box = document.getElementById('fff-redeem-partial');
+    if(box) box.style.display = mode === 'partial' ? 'block' : 'none';
+    if(mode === 'all') fffConfirm();
+  };
+  window.fffConfirmPartial_ = function(){ window._fffRedeemChoice = 'partial'; fffConfirm(); };
+
+  // ── 冻结 ──
+  function afterUnfreeze_(msg){
+    closeOv(); updateBar(); G.pending = false; updateDiceUI();
+    setMsg(msg);
+    if(G.frozen === 0){
+      setSp('char-sprite', 'idle'); setSp('p-avatar', 'idle'); setSp('center-char', 'idle');
+      if(G.autoRoll) setTimeout(function(){ doRollV3_(); }, 400);
+    }
+  }
+  showFreezeOv = function(){
+    if(G.autoRoll && G.effectSkip && G.frozen < 99 && tryAutoUnfreeze_()){
+      G.pending = false; updateDiceUI(); updateBar();
+      if(G.autoRoll) setTimeout(function(){ doRollV3_(); }, 400);
+      return;
+    }
+    var isTask = G.frozen >= 99;
+    document.getElementById('ov-card').className = 'ov-card freeze';
+    document.getElementById('ov-icon').textContent = '❄️';
+    document.getElementById('ov-type').textContent = '冻结中';
+    document.getElementById('ov-dice').textContent = '';
+    document.getElementById('ov-name').textContent = isTask ? '任务待完成' : ('冻结 ' + G.frozen + ' 回合');
+    var descEl = document.getElementById('ov-desc');
+    descEl.textContent = '';
+    var btnsEl = document.getElementById('ov-btns');
+    btnsEl.innerHTML = '';
+    if(isTask){
+      var wait = Math.max(0, (typeof _taskUnlockAt === 'number' ? _taskUnlockAt : 0) - Date.now());
+      descEl.textContent = '请先在论坛完成命运卡要求的任务，完成后点下方按钮继续。';
+      var bDone = document.createElement('button');
+      bDone.className = 'ov-btn gold';
+      bDone.textContent = wait > 0 ? ('✅ 任务已完成，继续（' + Math.ceil(wait / 1000) + 's）') : '✅ 任务已完成，继续';
+      if(wait > 0){
+        bDone.disabled = true;
+        setTimeout(function(){ bDone.disabled = false; bDone.textContent = '✅ 任务已完成，继续'; }, wait);
+      }
+      bDone.onclick = function(){
+        if(Date.now() < _taskUnlockAt){ setMsg('任务完成了吗？请确认后再按'); return; }
+        G.frozen = 0; G._v3EffectMult = 1; G._v3RollMult = 1;
+        afterUnfreeze_('任务完成！继续游戏');
+      };
+      btnsEl.appendChild(bDone);
+      var bSkipTask = document.createElement('button');
+      bSkipTask.className = 'fbtn'; bSkipTask.textContent = '暂时跳过任务，解除冻结';
+      bSkipTask.onclick = function(){
+        G.frozen = 0; G._v3EffectMult = 1; G._v3RollMult = 1;
+        afterUnfreeze_('已跳过任务，冻结解除');
+      };
+      btnsEl.appendChild(bSkipTask);
+    } else {
+      descEl.textContent = '请消耗保暖符、5 回复、1 被引用或 ' + CONFIG.unfreeze_per_turn + ' 颗骰子提前解冻。';
+      var wrap = document.createElement('div');
+      wrap.className = 'freeze-opts'; wrap.style.marginTop = '8px';
+      var warmthN = countBackpack_('warmth');
+      var wb = document.createElement('button');
+      wb.className = 'fbtn';
+      wb.textContent = '使用保暖符（剩余 ' + warmthN + '）';
+      wb.disabled = warmthN <= 0;
+      wb.onclick = function(){
+        var idx = G.backpack.findIndex(function(i){ return i.type === 'warmth'; });
+        if(idx >= 0){ G.backpack.splice(idx, 1); G.frozen = Math.max(0, G.frozen - 1); }
+        updateBackpackBtn(); syncBackpack(); renderWarmthBar_();
+        afterUnfreeze_('使用保暖符解冻，剩余冻结 ' + G.frozen + ' 回');
+      };
+      wrap.appendChild(wb);
+      var remR = G.forumRemainder.replies || 0, remC = G.forumRemainder.citations || 0;
+      var rb = document.createElement('button');
+      rb.className = 'fbtn'; rb.textContent = '消耗 5 回复解冻';
+      rb.disabled = remR < 5;
+      rb.onclick = function(){
+        G.forumRemainder.replies = remR - 5; G.frozen = Math.max(0, G.frozen - 1);
+        updateForumRemainderUI_();
+        afterUnfreeze_('消耗 5 回复解冻，剩余冻结 ' + G.frozen + ' 回');
+      };
+      wrap.appendChild(rb);
+      var cb = document.createElement('button');
+      cb.className = 'fbtn'; cb.textContent = '消耗 1 被引用解冻';
+      cb.disabled = remC < 1;
+      cb.onclick = function(){
+        G.forumRemainder.citations = remC - 1; G.frozen = Math.max(0, G.frozen - 1);
+        updateForumRemainderUI_();
+        afterUnfreeze_('消耗 1 被引用解冻，剩余冻结 ' + G.frozen + ' 回');
+      };
+      wrap.appendChild(cb);
+      var diceType = [4, 6, 8, 10, 12].find(function(t){ return (G.dice[t] || 0) >= CONFIG.unfreeze_per_turn; });
+      var db = document.createElement('button');
+      db.className = 'fbtn';
+      db.textContent = diceType ? ('消耗 ' + CONFIG.unfreeze_per_turn + ' 颗骰子（d' + diceType + '）解冻') : ('消耗 ' + CONFIG.unfreeze_per_turn + ' 颗骰子解冻');
+      db.disabled = !diceType;
+      db.onclick = function(){
+        if(!diceType) return;
+        G.dice[diceType] -= CONFIG.unfreeze_per_turn;
+        G.frozen = Math.max(0, G.frozen - 1);
+        afterUnfreeze_('消耗 d' + diceType + ' ×' + CONFIG.unfreeze_per_turn + ' 解冻，剩余冻结 ' + G.frozen + ' 回');
+      };
+      wrap.appendChild(db);
+      // 极端情况下（0 骰子、0 道具、0 回复）也必须有出口，避免永久卡死。
+      if(warmthN <= 0 && remR < 5 && remC < 1 && !diceType){
+        var sb = document.createElement('button');
+        sb.className = 'fbtn'; sb.textContent = '无可用资源：跳过本回合（冻结 -1）';
+        sb.onclick = function(){
+          G.frozen = Math.max(0, G.frozen - 1);
+          afterUnfreeze_('无可用资源，跳过本回合，剩余冻结 ' + G.frozen + ' 回');
+        };
+        wrap.appendChild(sb);
+      }
+      descEl.appendChild(wrap);
+    }
+    document.getElementById('overlay').style.display = 'flex';
+  };
+  window.showFreezeOv = showFreezeOv;
+
+  // ── 圈数：doRoll 路径 ──
+  var _origDoRoll = doRoll;
+  doRoll = function(){
+    if(G.pending) return;
+    var mult = Math.max(1, parseInt(G.diceMult, 10) || 1);
+    if(G.frozen > 0){ showFreezeOv(); return; }
+    // 没有骰子时只提示，不要把自动投掷关掉。
+    if(![4, 6, 8, 10, 12].some(function(t){ return G.dice[t] > 0; })){
+      setMsg('骰子已全部用完！');
+      return;
+    }
+    if(G.dice[G.sel] <= 0){
+      G.sel = [4, 6, 8, 10, 12].find(function(t){ return G.dice[t] > 0; }) || G.sel;
+      updateDiceUI();
+    }
+    var inp = document.getElementById('roll-count');
+    var rollN = Math.max(1, parseInt(inp ? inp.value : 1, 10) || 1);
+    var need = rollN * mult;
+    if(G.dice[G.sel] < need){
+      setMsg('骰子不足（×' + mult + ' 倍 × ' + rollN + ' 次需要 ' + need + ' 颗 d' + G.sel + '）');
+      G.autoRoll = false;
+      return;
+    }
+    // 原 doRoll 会消耗 rollN 颗；这里补扣倍数额外需要的骰子。
+    G._v3EffectMult = mult;
+    G._v3RollMult = mult;
+    for(var m = rollN; m < need; m++){ G.dice[G.sel]--; }
+    var fromPos = G.pos;
+    G._v3LapFrom = fromPos;
+    _origDoRoll();
+  };
+  window.doRoll = doRoll;
+
+  var _origApplyCell = applyCell;
+  applyCell = function(cell, dice, raw, result){
+    if(cell.type === '奖励' && Math.random() < 0.08) addWarmthCharm_();
+    rollRewardDiceDrop_();
+    var em = G._v3EffectMult || 1;
+    var c = cell;
+    if(em > 1 && cell.type === '冻结'){
+      c = Object.assign({}, cell, { freeze: (cell.freeze || 1) * em });
+    }
+    _origApplyCell(c, dice, raw, result);
+    // 倍数要保留到奖励/惩罚弹窗点确认时；结束时再由 endTurn 清理。
+  };
+  window.applyCell = applyCell;
+
+  var _origMoveSteps = moveSteps;
+  moveSteps = function(steps){
+    if(!steps){ endTurn(); return; }
+    var em = G._v3EffectMult || 1;
+    _origMoveSteps(steps * em);
+  };
+  window.moveSteps = moveSteps;
+
+  function countForwardLaps_(from, path){
+    if(!path || !path.length) return 0;
+    var laps = 0, prev = from;
+    // 根据第一步判断方向，只有向前穿过起点才计圈；后退/罚退不计圈。
+    var d0 = (path[0] - from + BOARD.length) % BOARD.length;
+    var dir = d0 === BOARD.length - 1 ? -1 : 1;
+    for(var i = 0; i < path.length; i++){
+      var p = path[i];
+      if(dir === 1 && p < prev) laps++;
+      prev = p;
+    }
+    return laps;
+  }
+  var _origAnimWalk = animWalk;
+  animWalk = function(path, onDone){
+    var from = G._v3LapFrom != null ? G._v3LapFrom : G.pos;
+    _origAnimWalk(path, function(){
+      var laps = countForwardLaps_(from, path || []);
+      for(var i = 0; i < laps; i++) onLapComplete_();
+      G._v3LapFrom = null;
+      if(onDone) onDone();
+    });
+  };
+  window.animWalk = animWalk;
+
+  function isOverlayOpen_(){
+    var ov = document.getElementById('overlay');
+    return ov && ov.style.display === 'flex';
+  }
+  function doRollV3_(){
+    if(G.autoRoll && isOverlayOpen_()) return;
+    if(!G.pending && !isOverlayOpen_()) doRoll();
+  }
+  window.toggleAutoRoll_ = function(){
+    G.autoRoll = !G.autoRoll;
+    var btn = document.getElementById('btn-auto-roll');
+    if(btn) btn.textContent = G.autoRoll ? '⏹ 停止自动' : '▶ 自动投掷';
+    if(G.autoRoll && !G.pending && !isOverlayOpen_()) doRollV3_();
+  };
+  window.onEffectSkipChange_ = function(){
+    var cb = document.getElementById('chk-effect-skip');
+    G.effectSkip = !!(cb && cb.checked);
+  };
+  window.onAutoItemsChange_ = function(){
+    var cb = document.getElementById('chk-auto-items');
+    G.autoUseItems = !!(cb && cb.checked);
+  };
+
+  var _origShowChanceCard = showChanceCard;
+  showChanceCard = function(card, diceStr){
+    G._ovAllowAutoSkip = !!(card && card.type !== 'task_reply' && card.type !== 'task_citation');
+    _origShowChanceCard(card, diceStr);
+  };
+  var _origShowFateCard = showFateCard;
+  showFateCard = function(card, diceStr){
+    var isTask = card && (card.type === 'task_reply' || card.type === 'task_citation');
+    G._ovAllowAutoSkip = !isTask;
+    _origShowFateCard(card, diceStr);
+  };
+
+  jumpTo = function(dest){
+    var from = G.pos;
+    charMove(dest, false);
+    setTimeout(function(){
+      G.pos = dest;
+      hlCell(dest);
+      updateBar();
+      recordLapsOnJump_(from, dest);
+      setSp('char-sprite', 'land');
+      endTurn();
+      var cm = document.getElementById('center-msg');
+      if(cm) cm.textContent = '传送到格 ' + dest;
+    }, 350);
+  };
+  window.jumpTo = jumpTo;
+  window.onDiceMultChange_ = function(){
+    var sel = document.getElementById('dice-mult-select');
+    G.diceMult = parseInt(sel && sel.value, 10) || 1;
+    updateMultUI_();
+  };
+
+  var _origEndTurn = endTurn;
+  endTurn = function(){
+    _origEndTurn();
+    if(G.autoRoll && !isOverlayOpen_() && !G.pending){
+      setTimeout(function(){ doRollV3_(); }, 650);
+    }
+  };
+  window.endTurn = endTurn;
+
+  var _origShowOv = showOv;
+  showOv = function(opts){
+    if(opts && (opts.type === '奖励格' || opts.cls === 'reward')) G._ovAllowAutoSkip = true;
+    if(opts && opts.type === '惩罚格' && opts.btns && opts.btns.length === 2
+      && G.autoRoll && G.effectSkip && G.autoUseItems
+      && typeof countBackpackPeace_ === 'function' && countBackpackPeace_() > 0){
+      usePeaceCharm_();
+      closeOv();
+      endTurn();
+      setMsg('自动使用平安符，退后效果已抵消');
+      return;
+    }
+    _origShowOv(opts);
+    if(!G.autoRoll || !G.effectSkip || !opts || !opts.btns) return;
+    if(G.frozen >= 99) return;
+    if(opts.btns.length === 1){
+      if(!G._ovAllowAutoSkip && opts.btns[0].k !== 'ok') return;
+      var k1 = opts.btns[0].k;
+      setTimeout(function(){ if(typeof runA === 'function') runA(k1); }, 380);
+      return;
+    }
+    if(opts.btns.length === 2 && opts.btns[0].k === 'peace' && G.autoUseItems
+      && typeof countBackpackPeace_ === 'function' && countBackpackPeace_() > 0){
+      setTimeout(function(){ if(typeof runA === 'function') runA('peace'); }, 380);
+    }
+  };
+  window.showOv = showOv;
+
+  // 奖励倍数：包装 addRewardFromText_
+  if(typeof window._bgV3PatchReward_ !== 'function'){
+    window._bgV3PatchReward_ = function(){
+      var orig = addRewardFromText_;
+      addRewardFromText_ = function(text){
+        var em = G._v3EffectMult || 1;
+        for(var i = 0; i < em; i++) orig(text);
+      };
+      window.addRewardFromText_ = addRewardFromText_;
+    };
+  }
+  window._bgV3PatchReward_();
+
+  // ── Excel 存档 ──
+  var _bgSaveIntroAction = null;
+  window.showBGSaveIntro_ = function(title, body, action){
+    _bgSaveIntroAction = action;
+    var ov = document.getElementById('v3-alert-overlay');
+    if(!ov){ if(action) action(); return; }
+    document.getElementById('v3-alert-title').textContent = title;
+    document.getElementById('v3-alert-body').textContent = body;
+    ov.style.display = 'flex';
+    window._v3AlertResolve = function(){
+      if(_bgSaveIntroAction){ _bgSaveIntroAction(); _bgSaveIntroAction = null; }
+    };
+  };
+
+  window.downloadBGSaveWithIntro_ = function(){
+    var run = function(){ return window.downloadBGSave_(); };
+    try{
+      if(!localStorage.getItem('bgSaveDownloadIntro_v1')){
+        if(typeof showBGSaveIntro_ === 'function'){
+          showBGSaveIntro_('下载游玩存档', '将导出完整游玩数据为 Excel 存档，可用本游戏「读取存档」还原进度。', run);
+          localStorage.setItem('bgSaveDownloadIntro_v1', '1');
+          return;
+        }
+      }
+    }catch(e){}
+    return run();
+  };
+  window.importBGSaveWithIntro_ = function(){
+    var run = function(){ return window.importGameSaveData_(); };
+    try{
+      if(!localStorage.getItem('bgSaveImportIntro_v1')){
+        if(typeof showBGSaveIntro_ === 'function'){
+          showBGSaveIntro_('读取存档', '请选择本游戏「下载游玩存档」导出的 Excel 文件；读取后将覆盖本机进度并尝试同步云端。', run);
+          localStorage.setItem('bgSaveImportIntro_v1', '1');
+          return;
+        }
+      }
+    }catch(e){}
+    return run();
+  };
+
+  window.downloadBGSave_ = async function(){
+    if(typeof ExcelJS === 'undefined'){ alert('Excel 组件未加载，请刷新页面后重试'); return; }
+    try{
+      var wb = new ExcelJS.Workbook();
+      wb.creator = '大富翁走格子';
+      var ws = wb.addWorksheet('游玩存档');
+      var rows = [
+        ['类别', '项目', '数值'],
+        ['基本', '论坛ID', G.userId || ''],
+        ['基本', '论坛UID', G.forumUid || getLoginUid_()],
+        ['基本', '圈数', G.lap || 0],
+        ['基本', '当前位置', G.pos || 0],
+        ['骰子', 'd4', G.dice[4] || 0],
+        ['骰子', 'd6', G.dice[6] || 0],
+        ['骰子', 'd8', G.dice[8] || 0],
+        ['骰子', 'd10', G.dice[10] || 0],
+        ['骰子', 'd12', G.dice[12] || 0],
+        ['累计', '节操', G.rewards.seiso || 0],
+        ['累计', '羽毛', G.rewards.feather || 0],
+        ['未兑换', '回复', G.forumRemainder.replies || 0],
+        ['未兑换', '被引用', G.forumRemainder.citations || 0],
+        ['导出', '版本', BG_V3_VERSION]
+      ];
+      var fullG = Object.assign({}, G);
+      __appendPortableSaveRows(rows, 'board_game', fullG);
+      rows.forEach(function(r){ ws.addRow(r); });
+      ws.getColumn(1).width = 14;
+      ws.getColumn(2).width = 22;
+      ws.getColumn(3).width = 52;
+      ws.eachRow(function(row){ row.eachCell(function(cell){ cell.protection = { locked: true }; }); });
+      await ws.protect(BG_SAVE_XLSX_PASSWORD, {
+        selectLockedCells: true, selectUnlockedCells: false,
+        formatCells: false, formatColumns: false, formatRows: false,
+        insertColumns: false, insertRows: false, insertHyperlinks: false,
+        deleteColumns: false, deleteRows: false, sort: false, autoFilter: false, pivotTables: false
+      });
+      var buf = await wb.xlsx.writeBuffer();
+      var blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      var a = document.createElement('a');
+      var url = URL.createObjectURL(blob);
+      a.href = url;
+      a.download = 'board-game-存档_' + (G.userId || 'player') + '_' + new Date().toISOString().slice(0, 10) + '.xlsx';
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function(){ URL.revokeObjectURL(url); }, 1500);
+      setMsg('📥 游玩存档已下载');
+    }catch(e){ alert('导出失败：' + e.message); }
+  };
+
+  downloadBGData_ = function(){
+    if(typeof ExcelJS !== 'undefined') return window.downloadBGSave_();
+    alert('请使用「下载游玩存档」导出 xlsx（需联网加载 Excel 组件）');
+  };
+  window.downloadBGData_ = downloadBGData_;
+
+  async function loadSpriteSheet_(){
+    if(typeof ExcelJS === 'undefined' || typeof BG_CELL_ICON_URLS === 'undefined') return;
+    try{
+      var resp = await fetch(BG_SPRITE_XLSX);
+      if(!resp.ok) return;
+      var buf = await resp.arrayBuffer();
+      var wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(buf);
+      var ws = wb.getWorksheet('board_game') || wb.worksheets[0];
+      if(!ws) return;
+      ws.eachRow(function(row){
+        var k = String(row.getCell(1).value || '').trim();
+        var v = String(row.getCell(2).value || '').trim();
+        if(k && v && v.indexOf('http') === 0) BG_CELL_ICON_URLS[k] = v;
+      });
+      if(typeof buildBoard === 'function' && document.getElementById('screen-main').classList.contains('active')){
+        buildBoard(); hlCell(G.pos); charMove(G.pos, true); restoreBoardCharToken_();
+      }
+    }catch(e){ console.warn('IMG.xlsx', e); }
+  }
+
+  var _origS2 = s2Start;
+  s2Start = function(){
+    loadV3State_(G.userId);
+    G.forumUid = getLoginUid_() || G.forumUid;
+    _origS2();
+    updateLapUI_(); updateMultUI_(); renderRewardPanel_(); renderWarmthBar_(); updateForumRemainderUI_();
+    runTutorial_();
+  };
+  window.s2Start = s2Start;
+
+  var _origUseBalance = useBalance;
+  useBalance = function(){
+    loadV3State_(G.userId);
+    G.forumUid = getLoginUid_() || G.forumUid;
+    _origUseBalance();
+    updateLapUI_(); updateMultUI_(); renderRewardPanel_(); renderWarmthBar_(); updateForumRemainderUI_();
+    runTutorial_();
+  };
+  window.useBalance = useBalance;
+
+  var _origUpdateBar = updateBar;
+  updateBar = function(){
+    _origUpdateBar();
+    updateLapUI_(); renderRewardPanel_(); renderWarmthBar_(); saveV3State_();
+  };
+  window.updateBar = updateBar;
+
+  window.renderRewardPanel_ = renderRewardPanel_;
+  window.renderWarmthBar_ = renderWarmthBar_;
+  window.updateForumRemainderUI_ = updateForumRemainderUI_;
+  window.updateLapBackground_ = updateLapBackground_;
+  window.lapBackgroundUrl_ = lapBackgroundUrl_;
+  window.saveV3State_ = saveV3State_;
+
+  window.__installPortableSaveImport = function(){ return false; };
+
+  var _origManual = fffApplyManualToDice;
+  fffApplyManualToDice = function(){
+    var r = parseInt(document.getElementById('fff-manual-replies').value, 10) || 0;
+    var c = parseInt(document.getElementById('fff-manual-citations').value, 10) || 0;
+    var uid = parseInt(getLoginUid_(), 10);
+    if(uid && (r || c)) logBoardActivityToGAS_(uid, '__manual__', r, c);
+    _origManual();
+  };
+  window.fffApplyManualToDice = fffApplyManualToDice;
+
+  document.addEventListener('DOMContentLoaded', function(){
+    initForumDates_();
+    var uidEl = document.getElementById('inp-uid');
+    if(uidEl && !uidEl.value) uidEl.value = localStorage.getItem(BG_LOGIN_UID_KEY) || '';
+    ['fff-date-start', 'fff-date-end'].forEach(function(id){
+      var el = document.getElementById(id);
+      if(el) el.addEventListener('change', function(){ el.dataset.userTouched = '1'; });
+    });
+    loadSpriteSheet_();
+  });
+
+})();
+
+/* ===== board_game v3.3 — 金币/银行/商店/转盘/任务/排行 ===== */
+(function(){
+  'use strict';
+  if(!window.G) window.G = {};
+  if(!window.BOARD) window.BOARD = [];
+
+  // 转盘基础奖：四项各 25%，每次必定命中其中一项。
+  var WHEEL_COMMON_PRIZES = [
+    {id:'seiso10',  label:'节操 +10',  kind:'seiso',   amount:10,  weight:25, icon:'📜'},
+    {id:'seiso30',  label:'节操 +30',  kind:'seiso',   amount:30,  weight:25, icon:'📜'},
+    {id:'feather10',label:'羽毛 +10',  kind:'feather', amount:10,  weight:25, icon:'🪶'},
+    {id:'feather30',label:'羽毛 +30',  kind:'feather', amount:30,  weight:25, icon:'🪶'}
+  ];
+  // 稀有奖以“组”为单位独立追加判定：勋章组 10%、本地用户牌组 1%、返乡永久卷 0.01%。
+  var WHEEL_MEDAL_PRIZES = [
+    {id:'medalCurrent30d',  label:'30天本期勋章', kind:'medal', totalKey:'medalCurrent30d',  icon:'🏅'},
+    {id:'medalTentacle30d', label:'30天触手勋章', kind:'medal', totalKey:'medalTentacle30d', icon:'🐙'},
+    {id:'medalLetter30d',   label:'30天字母勋章', kind:'medal', totalKey:'medalLetter30d',   icon:'🔤'}
+  ];
+  var WHEEL_BADGE_PRIZES = [
+    {id:'badgeCurrentLocal', label:'本期本地用户牌',       kind:'badge', totalKey:'badgeCurrentLocal', icon:'🪪'},
+    {id:'badgeLegacyLocal',  label:'往期本地用户牌兑换卷', kind:'badge', totalKey:'badgeLegacyLocal',  icon:'🎫'}
+  ];
+  var WHEEL_PERMANENT_PRIZE = {
+    id:'medalHomecomingPermanent', label:'往期返乡勋章永久兑换卷',
+    kind:'permanent', totalKey:'medalHomecomingPermanent', icon:'🏆'
+  };
+  var EMPTY_REWARD_TOTALS = {
+    seiso:0, feather:0,
+    medalCurrent30d:0, medalTentacle30d:0, medalLetter30d:0,
+    medalCurrentPermanent:0,
+    badgeCurrentLocal:0, badgeLegacyLocal:0, medalHomecomingPermanent:0
+  };
+
+  var MG = {
+    coins:0, bank:0, user:'', lastLap:0, lastSign:'', lastSpin:'', signStreak:0,
+    tasks:{date:'',rolls:0,laps:0,spins:0,claimed:{}},
+    achClaimed:{}, stats:{rolls:0,laps:0,spins:0,coinsEarned:0}, log:[],
+    rewardTotals:Object.assign({}, EMPTY_REWARD_TOTALS),
+    lastWheelResult:'', signCheck:{date:'', count:0},
+    _spinning:false, _signing:false
+  };
+
+  function mgToday(){
+    var d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+  }
+  function mgYesterday(){
+    var d = new Date();
+    d.setDate(d.getDate()-1);
+    return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+  }
+  function mgDateStr_(d){
+    return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+  }
+  function ensureRewardTotals_(){
+    if(!MG.rewardTotals || typeof MG.rewardTotals !== 'object') MG.rewardTotals = {};
+    Object.keys(EMPTY_REWARD_TOTALS).forEach(function(k){
+      MG.rewardTotals[k] = Math.max(0, parseInt(MG.rewardTotals[k], 10) || 0);
+    });
+    return MG.rewardTotals;
+  }
+  function noteRewardTotal(key, n){
+    if(!key) return;
+    ensureRewardTotals_();
+    MG.rewardTotals[key] = Math.max(0, (parseInt(MG.rewardTotals[key], 10) || 0) + (parseInt(n, 10) || 0));
+    saveMG();
+    try{
+      if(typeof window.syncRewardTotalsToGAS_ === 'function') window.syncRewardTotalsToGAS_();
+    }catch(e){}
+  }
+  function getRewardTotals(){
+    return Object.assign({}, ensureRewardTotals_());
+  }
+  function mergeRewardTotals(o){
+    ensureRewardTotals_();
+    if(o && typeof o === 'object'){
+      Object.keys(EMPTY_REWARD_TOTALS).forEach(function(k){
+        var v = parseInt(o[k], 10) || 0;
+        if(v > MG.rewardTotals[k]) MG.rewardTotals[k] = v;
+      });
+    }
+    saveMG();
+    return getRewardTotals();
+  }
+  function forumProfileContentUrl_(slug, page){
+    var u = 'https://sstm.moe/profile/' + slug + '/content/';
+    if(page > 1) u += 'page/' + page + '/';
+    u += '?type=forums_topic_post&change_section=1';
+    return u + '&_t=' + Date.now() + '_' + page;
+  }
+  /**
+   * 读取 UID 的论坛回复列表，只统计：
+   * 1) 本机日期当天；2) 版块文字包含「新手保护区」；3) 指定文章结构。
+   * 资料页按时间倒序，若整页都已经早于今天且没有今天的回复，即可停止翻页。
+   */
+  async function countTodayNewbieReplies_(uid){
+    var getSlug = window.fffGetUsername;
+    var proxyGet = window.fffProxyGet;
+    if(typeof getSlug !== 'function' || typeof proxyGet !== 'function'){
+      throw new Error('论坛读取模块未载入');
+    }
+    var slug = await getSlug(String(uid));
+    var today = mgToday();
+    var seen = Object.create(null);
+    var total = 0;
+    for(var page = 1; page <= 8; page++){
+      var html = await proxyGet(forumProfileContentUrl_(slug, page));
+      var doc = new DOMParser().parseFromString(html, 'text/html');
+      var items = doc.querySelectorAll('.ipsComment.ipsBox.ipsBox--child.ipsClearfix.ipsClear');
+      if(!items.length) break;
+      var pageHasToday = false, pageHasOlder = false;
+      for(var i = 0; i < items.length; i++){
+        var item = items[i];
+        var timeEl = item.querySelector('.ipsComment_meta time[datetime]') || item.querySelector('time[datetime]');
+        if(!timeEl) continue;
+        var dt = new Date(timeEl.getAttribute('datetime'));
+        if(isNaN(dt.getTime())) continue;
+        var day = mgDateStr_(dt);
+        if(day === today) pageHasToday = true;
+        else if(day < today) pageHasOlder = true;
+        if(day !== today) continue;
+        var forumEl = item.querySelector('.ipsType_normal.ipsType_light.ipsType_blendLinks.ipsType_reset');
+        if(!forumEl || forumEl.textContent.indexOf('新手保护区') < 0) continue;
+        var key = item.getAttribute('data-rowID') || item.id || ('p' + page + '-' + i);
+        if(!seen[key]){ seen[key] = 1; total++; }
+      }
+      if(total >= 5) break;
+      if(!pageHasToday && pageHasOlder) break;
+      if(!doc.querySelector('link[rel="next"], .ipsPagination_next a[rel="next"], .ipsPagination_next a')) break;
+    }
+    return total;
+  }
+  function mgKey(){ return 'boardGameMG_v33_' + (G.userId || MG.user || 'guest'); }
+  function fmt(n){ n = +n || 0; return n.toLocaleString('zh-CN'); }
+  function saveMG(){
+    try{
+      localStorage.setItem(mgKey(), JSON.stringify({
+        coins:MG.coins, bank:MG.bank,
+        lastSign:MG.lastSign, lastSpin:MG.lastSpin, signStreak:MG.signStreak,
+        tasks:MG.tasks, achClaimed:MG.achClaimed,
+        stats:MG.stats, lastLap:MG.lastLap,
+        rewardTotals:ensureRewardTotals_(),
+        lastWheelResult:MG.lastWheelResult || '',
+        signCheck:MG.signCheck || {date:'', count:0}
+      }));
+    }catch(e){}
+  }
+  function loadMG(){
+    var raw = null;
+    try{ raw = localStorage.getItem(mgKey()); }catch(e){}
+    if(!raw){
+      MG.coins = 1200; MG.bank = 0;
+      MG.lastSign = ''; MG.lastSpin = ''; MG.signStreak = 0;
+      MG.tasks = {date:'',rolls:0,laps:0,spins:0,claimed:{}};
+      MG.achClaimed = {};
+      MG.stats = {rolls:0,laps:0,spins:0,coinsEarned:0};
+      MG.lastLap = G.lap || 0;
+      MG.rewardTotals = Object.assign({}, EMPTY_REWARD_TOTALS);
+      MG.lastWheelResult = '';
+      MG.signCheck = {date:'', count:0};
+      saveMG();
+      return;
+    }
+    try{
+      var o = JSON.parse(raw) || {};
+      MG.coins = parseInt(o.coins,10) || 0;
+      MG.bank = parseInt(o.bank,10) || 0;
+      MG.lastSign = o.lastSign || '';
+      MG.lastSpin = o.lastSpin || '';
+      MG.signStreak = parseInt(o.signStreak,10) || 0;
+      MG.tasks = o.tasks || {date:'',rolls:0,laps:0,spins:0,claimed:{}};
+      if(!MG.tasks.claimed) MG.tasks.claimed = {};
+      MG.achClaimed = o.achClaimed || {};
+      MG.stats = Object.assign({rolls:0,laps:0,spins:0,coinsEarned:0}, o.stats || {});
+      MG.lastLap = (typeof o.lastLap === 'number') ? o.lastLap : (G.lap || 0);
+      MG.rewardTotals = Object.assign({}, EMPTY_REWARD_TOTALS, (o.rewardTotals && typeof o.rewardTotals === 'object') ? o.rewardTotals : {});
+      MG.lastWheelResult = o.lastWheelResult || '';
+      MG.signCheck = (o.signCheck && typeof o.signCheck === 'object') ? o.signCheck : {date:'', count:0};
+      ensureRewardTotals_();
+      // 兼容旧存档：已拥有永久本期勋章、但旧存档没有该奖励总数时补记为 1。
+      if(G.medals && G.medals.permCurrent && MG.rewardTotals.medalCurrentPermanent < 1){
+        MG.rewardTotals.medalCurrentPermanent = 1;
+        try{ saveMG(); }catch(e){}
+      }
+    }catch(e){}
+  }
+  function ensureDaily(){
+    var t = mgToday();
+    if(MG.tasks.date !== t){
+      MG.tasks = {date:t, rolls:0, laps:0, spins:0, claimed:{}};
+      saveMG();
+    }
+  }
+  function netWorth(){ return MG.coins + MG.bank; }
+  function addCoins(n, reason){
+    n = +n || 0; if(!n) return;
+    MG.coins += n;
+    if(n > 0) MG.stats.coinsEarned += n;
+    saveMG(); renderBar();
+    if(typeof setMsg === 'function' && reason) setMsg('金币 ' + (n>0?'+':'') + fmt(n) + ' · ' + reason);
+  }
+  function spendCoins(n){
+    n = +n || 0;
+    if(MG.coins < n) return false;
+    MG.coins -= n; saveMG(); renderBar(); return true;
+  }
+
+  function renderBar(){
+    var cc = document.getElementById('p-coins');
+    if(cc) cc.textContent = '💰 ' + fmt(MG.coins);
+    var cn = document.getElementById('p-net');
+    if(cn) cn.textContent = '🏦 ' + fmt(MG.bank);
+  }
+  function renderAll(){ renderBar(); }
+
+  function initForUser(){
+    if(G.userId === MG.user) return;
+    MG.user = G.userId || '';
+    loadMG(); ensureDaily();
+    MG.lastLap = G.lap || 0;
+    MG._spinning = false;
+    MG._signing = false;
+    renderAll();
+  }
+  function onMainShown(){
+    initForUser(); renderAll();
+    // 回到主界面时重新同步一次中央图标和圈数背景。
+    if(typeof updateAvatarByCell_ === 'function') updateAvatarByCell_();
+    if(typeof updateLapBackground_ === 'function') updateLapBackground_();
+  }
+
+  function lapEvent(oldL, newL){
+    if(newL <= oldL) return;
+    var delta = newL - oldL;
+    for(var i=0;i<delta;i++) addCoins(200, '圈数工资');
+    ensureDaily(); MG.tasks.laps += delta; saveMG(); renderAll();
+  }
+
+  // ---------- 面板 ----------
+  function openPanel(name){
+    var ov = document.getElementById('mg-panel-overlay');
+    var ttl = document.getElementById('mg-panel-title');
+    var bd = document.getElementById('mg-panel-body');
+    if(!ov || !ttl || !bd) return;
+    ttl.textContent = ({bank:'🏦 银行', shop:'🏪 商店', wheel:'🎡 幸运转盘', task:'📋 任务与成就', rank:'🏆 富豪榜', sign:'📅 每日签到', help:'❓ 玩法说明'})[name] || name;
+    bd.innerHTML = renderPanel(name);
+    ov.classList.add('open');
+  }
+  function closePanel(){
+    var ov = document.getElementById('mg-panel-overlay');
+    if(ov) ov.classList.remove('open');
+  }
+  function renderPanel(name){
+    if(name === 'bank'){
+      ensureDaily();
+      return '<div class="mg-card"><div class="mg-row"><span>钱包</span><span class="mg-gold">💰 ' + fmt(MG.coins) + '</span></div>' +
+        '<div class="mg-row"><span>银行存款</span><span class="mg-gold">🏦 ' + fmt(MG.bank) + '</span></div>' +
+        '<div class="mg-muted">银行只用于存放金币，存取自由，没有利息。银行里的钱也算净资产。</div></div>' +
+        '<div class="mg-card"><div class="mg-row"><input id="mg-bank-amt" class="mg-input" type="number" min="0" placeholder="输入金额"></div>' +
+        '<div class="mg-grid"><button class="mg-btn" onclick="MG.bankAction(\'deposit\')">存入</button>' +
+        '<button class="mg-btn" onclick="MG.bankAction(\'withdraw\')">取出</button>' +
+        '<button class="mg-btn" onclick="MG.bankAction(\'depositAll\')">全部存入</button>' +
+        '<button class="mg-btn" onclick="MG.bankAction(\'withdrawAll\')">全部取出</button></div></div>';
+    }
+    if(name === 'shop'){
+      var items = [
+        {id:'warmth',icon:'🧣',name:'保暖符',price:300,desc:'冻结时减少 1 回合'},
+        {id:'peace',icon:'🛡',name:'平安符',price:400,desc:'退后惩罚时可抵消'},
+        {id:'d6',icon:'🎲',name:'d6 ×1',price:200,desc:'增加 1 个六面骰'},
+        {id:'d8',icon:'🎲',name:'d8 ×1',price:320,desc:'增加 1 个八面骰'},
+        {id:'d10',icon:'🎲',name:'d10 ×1',price:480,desc:'增加 1 个十面骰'},
+        {id:'d12',icon:'🎲',name:'d12 ×1',price:650,desc:'增加 1 个十二面骰'}
+      ];
+      var h = '<div class="mg-card"><div class="mg-row"><span>钱包</span><span class="mg-gold">💰 ' + fmt(MG.coins) + '</span></div></div><div class="mg-grid">';
+      for(var i=0;i<items.length;i++){
+        var it = items[i];
+        h += '<div class="mg-shop-item"><div class="n">' + it.icon + ' ' + it.name + '</div>' +
+          '<div class="p">' + fmt(it.price) + ' 金币</div>' +
+          '<div class="mg-muted" style="margin-bottom:6px">' + it.desc + '</div>' +
+          '<button class="mg-btn small" onclick="MG.buyShop(\'' + it.id + '\',' + it.price + ')">购买</button></div>';
+      }
+      return h + '</div>';
+    }
+    if(name === 'wheel'){
+      ensureDaily();
+      var free = MG.lastSpin !== mgToday();
+      var commonRows = WHEEL_COMMON_PRIZES.map(function(p){
+        return '<div class="mg-row"><span>' + p.icon + ' ' + p.label + '</span><span class="mg-gold">25%</span></div>';
+      }).join('');
+      var lastRow = MG.lastWheelResult ?
+        '<div class="mg-card"><div class="mg-row" style="align-items:flex-start"><span>上次结果</span><span class="mg-gold" style="text-align:right;white-space:normal;line-height:1.4">' + MG.lastWheelResult + '</span></div></div>' : '';
+      return '<div class="mg-card"><div class="mg-row"><span>钱包</span><span class="mg-gold">💰 ' + fmt(MG.coins) + '</span></div>' +
+        '<div class="mg-row"><span>节操 / 羽毛上限</span><span>' + (G.rewards.seiso||0) + ' / 5000 · ' + (G.rewards.feather||0) + ' / 2000</span></div>' +
+        '<div class="mg-muted">节操或羽毛达到上限后，抽到的基础奖励会转为 30 天勋章；棋盘上的节操/羽毛奖励达到上限后折算为金币。</div></div>' +
+        '<div class="mg-card" style="text-align:center"><div class="mg-wheel" id="mg-wheel">🎡</div>' +
+        '<div class="mg-muted">每天 1 次免费，付费可继续转。</div>' +
+        '<div style="display:flex;gap:8px;justify-content:center;margin-top:10px;flex-wrap:wrap">' +
+        '<button class="mg-btn gold" ' + (free?'':'disabled') + ' onclick="MG.spinWheel(false)">免费转一次</button>' +
+        '<button class="mg-btn" onclick="MG.spinWheel(true)">花 300 金币再转</button></div></div>' +
+        '<div class="mg-card"><div class="mg-row"><span>今日免费次数</span><span class="mg-tag">' + (free?'可用':'已用完') + '</span></div></div>' +
+        lastRow +
+        '<div class="mg-card"><div style="font-weight:800;color:#FFD93D;margin-bottom:5px">基础奖励（每次必得其一）</div>' + commonRows +
+        '<div class="mg-muted">若本次奖励会让节操超过 5000 或羽毛超过 2000，则整份奖励转为 30 天勋章。</div></div>' +
+        '<div class="mg-card"><div style="font-weight:800;color:#FFD93D;margin-bottom:5px">额外奖励（独立判定，可叠加）</div>' +
+        '<div class="mg-row"><span>30天勋章组</span><span class="mg-tag">10%</span></div>' +
+        '<div class="mg-muted">30天本期勋章 / 30天触手勋章 / 30天字母勋章，随机 1 个。已有本期永久勋章后，30天本期勋章会替换为触手或字母勋章。</div>' +
+        '<div class="mg-row"><span>本地用户牌组</span><span class="mg-tag">1%</span></div>' +
+        '<div class="mg-muted">本期本地用户牌 / 往期本地用户牌兑换卷，随机 1 个。</div>' +
+        '<div class="mg-row"><span>往期返乡勋章永久兑换卷</span><span class="mg-tag">0.01%</span></div></div>' +
+        '<div class="mg-muted">节操、羽毛和勋章等奖励总数会显示在背包，并写入本地存档与云端存档。</div>';
+    }
+    if(name === 'task'){
+      ensureDaily();
+      var d = MG.tasks;
+      function bar(c,m){
+        var pc = Math.min(100, Math.round(c/m*100));
+        return '<div class="mg-progress"><i style="width:' + pc + '%"></i></div><div class="mg-muted">' + c + '/' + m + '</div>';
+      }
+      var h3 = '<div class="mg-card"><div style="font-weight:800;margin-bottom:6px">📅 每日任务（' + d.date + '）</div>' +
+        '<div class="mg-row"><span>投掷 5 次</span><span>' + (d.rolls>=5?'<span class="mg-gold">完成</span>':d.rolls) + '</span></div>' + bar(d.rolls,5) +
+        '<div style="text-align:right"><button class="mg-btn small" ' + (d.rolls>=5&&!d.claimed.r5?'':'disabled') + ' onclick="MG.claimTask(\'r5\',300,\'d6\')">领取 300 金币 + d6</button></div>' +
+        '<div class="mg-row"><span>完成 1 圈</span><span>' + (d.laps>=1?'<span class="mg-gold">完成</span>':d.laps) + '</span></div>' + bar(d.laps,1) +
+        '<div style="text-align:right"><button class="mg-btn small" ' + (d.laps>=1&&!d.claimed.l1?'':'disabled') + ' onclick="MG.claimTask(\'l1\',0,\'warmth\')">领取 保暖符 ×1</button></div>' +
+        '<div class="mg-row"><span>转盘 1 次</span><span>' + (d.spins>=1?'<span class="mg-gold">完成</span>':d.spins) + '</span></div>' + bar(d.spins,1) +
+        '<div style="text-align:right"><button class="mg-btn small" ' + (d.spins>=1&&!d.claimed.s1?'':'disabled') + ' onclick="MG.claimTask(\'s1\',200,\'d6\')">领取 200 金币 + d6</button></div>' +
+        '</div>' +
+        '<div class="mg-card"><div style="font-weight:800;margin-bottom:6px">🏆 成就</div>' +
+        '<div class="mg-row"><span>累计投掷 20 次</span><span>' + MG.stats.rolls + '</span></div>' +
+        '<div style="text-align:right"><button class="mg-btn small" ' + (MG.stats.rolls>=20&&!MG.achClaimed.a1?'':'disabled') + ' onclick="MG.claimAch(\'a1\',1000)">领取 1000 金币</button></div>' +
+        '<div class="mg-row"><span>累计金币收入 5,000</span><span>' + fmt(MG.stats.coinsEarned||0) + '</span></div>' +
+        '<div style="text-align:right"><button class="mg-btn small" ' + ((MG.stats.coinsEarned||0)>=5000&&!MG.achClaimed.a2?'':'disabled') + ' onclick="MG.claimAch(\'a2\',2000)">领取 2000 金币</button></div>' +
+        '<div class="mg-row"><span>完成 5 圈</span><span>' + (MG.lastLap||0) + '</span></div>' +
+        '<div style="text-align:right"><button class="mg-btn small" ' + ((MG.lastLap||0)>=5&&!MG.achClaimed.a3?'':'disabled') + ' onclick="MG.claimAch(\'a3\',3000)">领取 3000 金币</button></div>' +
+        '</div>';
+      return h3;
+    }
+    if(name === 'sign'){
+      ensureDaily();
+      var signed = MG.lastSign === mgToday();
+      var nextStreak = signed ? MG.signStreak : (MG.signStreak >= 7 ? 1 : MG.signStreak + 1);
+      var rewardNow = 300 + Math.max(1,nextStreak) * 100;
+      var days = '';
+      for(var sd=1; sd<=7; sd++){
+        var active = (signed ? MG.signStreak : nextStreak) === sd;
+        days += '<div style="flex:1;text-align:center;padding:6px 2px;border-radius:8px;' +
+          (active?'background:rgba(255,215,0,.2);border:1px solid rgba(255,215,0,.55)':'background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1)') + '">' +
+          '<div style="font-size:.62rem;color:rgba(255,255,255,.55)">第'+sd+'天</div>' +
+          '<div style="font-size:.72rem;color:#FFD93D;font-weight:700">' + (300+sd*100) + '</div>' +
+          '<div style="font-size:.6rem;color:rgba(255,255,255,.45)">金币</div></div>';
+      }
+      var checkText = MG._signing ? '正在读取论坛回复，请稍候…' :
+        (MG.signCheck && MG.signCheck.date === mgToday() ?
+          ('今日已检测到「新手保护区」回复 ' + (MG.signCheck.count||0) + ' / 5 次') :
+          '尚未检测今日「新手保护区」回复');
+      return '<div class="mg-card"><div class="mg-row"><span>连续签到</span><span class="mg-gold">'+MG.signStreak+' 天</span></div>' +
+        '<div class="mg-row"><span>今日状态</span><span class="mg-tag">'+(signed?'已签到':'可签到')+'</span></div>' +
+        '<div class="mg-muted">每天登录可领取金币；连续 7 天还有额外骰子。中断后从第 1 天重新开始。</div></div>' +
+        '<div class="mg-card"><div style="font-weight:800;color:#FFD93D;margin-bottom:5px">📡 签到条件</div>' +
+        '<div class="mg-muted">必须用当前 UID 在本机日期的当天，于「新手保护区」回复至少 5 次。系统会读取你的论坛回复记录，抓不到或不足 5 次都不能签到。</div>' +
+        '<div class="mg-row" style="margin-top:8px"><span>检测状态</span><span class="mg-tag">'+checkText+'</span></div></div>' +
+        '<div class="mg-card"><div style="display:flex;gap:5px;margin-bottom:10px">'+days+'</div>' +
+        '<button class="mg-btn gold" style="width:100%" '+(signed||MG._signing?'disabled':'')+' onclick="MG.signIn()">' +
+        (signed?'今日已签到':(MG._signing?'检测中…':'检测论坛回复并签到（成功签到可得 '+fmt(rewardNow)+' 金币'+(nextStreak===7?' + d6 ×1':'')+'）'))+'</button></div>';
+    }
+    if(name === 'help'){
+      return '<div class="mg-card"><div style="font-weight:800;color:#FFD93D;margin-bottom:6px">💰 金币</div>' +
+        '<div class="mg-muted">奖励格、圈数工资、任务和签到会产出金币；转盘产出节操、羽毛和稀有奖励。节操上限 5000、羽毛上限 2000，达到上限后转盘奖励会转为 30 天勋章，棋盘奖励会折算成金币。第 5 圈取得永久本期勋章后，将不再获得 30 天本期勋章，相关奖励改为 30 天触手或字母勋章。金币可用于商店购物和转盘付费。</div></div>' +
+        '<div class="mg-card"><div style="font-weight:800;color:#FFD93D;margin-bottom:6px">🏦 银行</div>' +
+        '<div class="mg-muted">银行只用于存放金币，存取自由，没有利息。银行里的钱不会被随意花掉，也算净资产。</div></div>' +
+        '<div class="mg-card"><div style="font-weight:800;color:#FFD93D;margin-bottom:6px">🎡 转盘 / 📋 任务 / 📅 签到</div>' +
+        '<div class="mg-muted">转盘每天 1 次免费，也能花金币再转。每次必得 10/30 节操或 10/30 羽毛之一；另有 10% 勋章组、1% 本地用户牌组、0.01% 往期返乡勋章永久兑换卷的额外判定。奖励总数会记录在背包与存档。</div></div>' +
+        '<div class="mg-card"><div style="font-weight:800;color:#FFD93D;margin-bottom:6px">🎒 背包</div>' +
+        '<div class="mg-muted">保暖符用于减少冻结回合；平安符在遭遇退后惩罚时可抵消。点击背包里的 i 可查看完整说明。</div></div>';
+    }
+    if(name === 'rank'){
+      var rank = [];
+      try{ rank = JSON.parse(localStorage.getItem('mg_rank_v33') || '[]') || []; }catch(e){ rank = []; }
+      var me = {id:G.userId || '我', net:netWorth(), at:new Date().toISOString()};
+      var found = false;
+      for(var k=0;k<rank.length;k++){ if(rank[k].id === me.id){ rank[k] = me; found = true; break; } }
+      if(!found) rank.push(me);
+      rank.sort(function(a,b){ return (b.net||0)-(a.net||0); });
+      if(rank.length > 20) rank = rank.slice(0,20);
+      try{ localStorage.setItem('mg_rank_v33', JSON.stringify(rank)); }catch(e){}
+      var h4 = '<div class="mg-card"><div class="mg-row"><span>我的净资产</span><span class="mg-gold">💰 ' + fmt(netWorth()) + '</span></div>' +
+        '<div class="mg-muted">净资产 = 钱包 + 银行</div></div><div class="mg-card">';
+      var all = [{id:'系统目标·起步',net:5000},{id:'系统目标·小康',net:12000},{id:'系统目标·巨富',net:30000}].concat(rank);
+      all.sort(function(a,b){ return (b.net||0)-(a.net||0); });
+      for(var q=0;q<Math.min(10,all.length);q++){
+        var r = all[q];
+        h4 += '<div class="mg-row"><span>#' + (q+1) + ' ' + (r.id===me.id ? '我 · '+r.id : r.id) + '</span><span class="mg-gold">' + fmt(r.net) + '</span></div>';
+      }
+      return h4 + '</div>';
+    }
+    return '';
+  }
+
+  // ---------- 操作 ----------
+  async function signIn(){
+    ensureDaily();
+    var today = mgToday();
+    if(MG.lastSign === today){ if(typeof setMsg === 'function') setMsg('今天已经签到过了'); return; }
+    if(MG._signing) return;
+    var uid = '';
+    try{ uid = String(G.forumUid || localStorage.getItem('boardGameLoginUid_v1') || MG.user || '').trim(); }catch(e){}
+    if(!uid){
+      if(typeof setMsg === 'function') setMsg('签到失败：请先用论坛 UID 登入');
+      return;
+    }
+    var cached = (MG.signCheck && MG.signCheck.date === today) ? (parseInt(MG.signCheck.count, 10) || 0) : 0;
+    MG._signing = true;
+    MG.signCheck = {date:today, count:cached};
+    saveMG();
+    openPanel('sign');
+
+    var count = cached;
+    if(count < 5){
+      try{
+        count = await countTodayNewbieReplies_(uid);
+      }catch(e){
+        MG._signing = false;
+        MG.signCheck = {date:today, count:0};
+        saveMG();
+        openPanel('sign');
+        if(typeof setMsg === 'function') setMsg('签到失败：无法读取论坛回复，请稍后再试');
+        return;
+      }
+    }
+    MG._signing = false;
+    MG.signCheck = {date:today, count:count};
+    saveMG();
+
+    if(count < 5){
+      openPanel('sign');
+      if(typeof setMsg === 'function') setMsg('签到失败：今日「新手保护区」回复 ' + count + ' / 5 次');
+      return;
+    }
+
+    if(MG.lastSign === mgYesterday()) MG.signStreak = (MG.signStreak || 0) + 1;
+    else MG.signStreak = 1;
+    if(MG.signStreak > 7) MG.signStreak = 1;
+    MG.lastSign = today;
+    var reward = 300 + MG.signStreak * 100;
+    addCoins(reward, '每日签到');
+    if(MG.signStreak === 7){
+      G.dice = G.dice || {}; G.dice[6] = (G.dice[6] || 0) + 1;
+      if(typeof updateDiceUI === 'function') updateDiceUI();
+    }
+    saveMG(); openPanel('sign');
+    if(typeof setMsg === 'function') setMsg('签到成功：+' + fmt(reward) + ' 金币' + (MG.signStreak===7?' + d6 ×1':''));
+  }
+  function bankAction(type){
+    var el = document.getElementById('mg-bank-amt');
+    var amt = parseInt(el ? el.value : 0, 10) || 0;
+    if(type === 'deposit'){
+      if(amt <= 0 || MG.coins < amt) return;
+      MG.coins -= amt; MG.bank += amt;
+    }else if(type === 'withdraw'){
+      if(amt <= 0 || MG.bank < amt) return;
+      MG.bank -= amt; MG.coins += amt;
+    }else if(type === 'depositAll'){
+      if(MG.coins <= 0) return;
+      MG.bank += MG.coins; MG.coins = 0;
+    }else if(type === 'withdrawAll'){
+      if(MG.bank <= 0) return;
+      MG.coins += MG.bank; MG.bank = 0;
+    }else return;
+    saveMG(); renderAll(); openPanel('bank');
+    if(typeof setMsg === 'function') setMsg('银行操作完成');
+  }
+  function buyShop(id, price){
+    if(MG.coins < price){ if(typeof setMsg === 'function') setMsg('金币不足'); return; }
+    spendCoins(price);
+    if(id === 'warmth' || id === 'peace'){
+      if(!G.backpack) G.backpack = [];
+      G.backpack.push({type:id, name:(id==='warmth'?'保暖符':'平安符')});
+      if(typeof updateBackpackBtn === 'function') updateBackpackBtn();
+      if(typeof syncBackpack === 'function') syncBackpack();
+      if(typeof renderBagPanel === 'function') renderBagPanel();
+    }else{
+      var sides = parseInt(id.replace('d',''), 10);
+      if(sides >= 4){
+        G.dice = G.dice || {};
+        G.dice[sides] = (G.dice[sides] || 0) + 1;
+        if(typeof updateDiceUI === 'function') updateDiceUI();
+      }
+    }
+    saveMG(); openPanel('shop');
+    if(typeof setMsg === 'function') setMsg('购买成功！');
+  }
+  function pickWeighted_(list){
+    var sum = 0, i;
+    for(i = 0; i < list.length; i++) sum += (list[i].weight || 0);
+    var r = Math.random() * sum, cur = 0;
+    for(i = 0; i < list.length; i++){
+      cur += (list[i].weight || 0);
+      if(r <= cur) return list[i];
+    }
+    return list[list.length - 1];
+  }
+  function pickRandom_(list){
+    return list[Math.floor(Math.random() * list.length)];
+  }
+  function wheelMedalPool_(){
+    return WHEEL_MEDAL_PRIZES.filter(function(p){
+      return !(G.medals && G.medals.permCurrent && p.id === 'medalCurrent30d');
+    });
+  }
+  function resolveWheelPrize_(p){
+    if(!p) return p;
+    if(p.kind === 'seiso' || p.kind === 'feather'){
+      if(!G.rewards) G.rewards = {seiso:0, feather:0};
+      var cap = p.kind === 'seiso' ? 5000 : 2000;
+      var cur = Math.max(0, parseInt(G.rewards[p.kind], 10) || 0);
+      if(cur > cap){ cur = cap; G.rewards[p.kind] = cap; }
+      // 超过上限时，本次抽奖奖励整体转为 30 天勋章。
+      if(cur + (parseInt(p.amount, 10) || 0) > cap) return pickRandom_(wheelMedalPool_());
+    }
+    return p;
+  }
+  function recordWheelPrize_(p){
+    if(!p) return p;
+    p = resolveWheelPrize_(p);
+    if(p.id === 'medalCurrent30d' && G.medals && G.medals.permCurrent) p = pickRandom_(wheelMedalPool_());
+    if(p.kind === 'seiso' || p.kind === 'feather'){
+      if(!G.rewards) G.rewards = {seiso:0, feather:0};
+      var cur = parseInt(G.rewards[p.kind], 10) || 0;
+      G.rewards[p.kind] = cur + (parseInt(p.amount, 10) || 0);
+      noteRewardTotal(p.kind, p.amount);
+      if(typeof saveRewards_ === 'function') saveRewards_(G.userId);
+      if(typeof updateRewardBar_ === 'function') updateRewardBar_();
+    }else{
+      noteRewardTotal(p.totalKey, 1);
+      G.medals = G.medals || {log:[]};
+      if(!Array.isArray(G.medals.log)) G.medals.log = [];
+      G.medals.log.unshift({name:p.label, icon:p.icon || '🏅', at:new Date().toISOString()});
+      if(G.medals.log.length > 80) G.medals.log.length = 80;
+      if(p.id === 'medalCurrent30d') G.medals.current30d = (G.medals.current30d || 0) + 30;
+      if(p.id === 'medalTentacle30d') G.medals.tentacle30d = (G.medals.tentacle30d || 0) + 30;
+      if(p.id === 'medalLetter30d') G.medals.letter30d = (G.medals.letter30d || 0) + 30;
+      try{
+        var k = 'bgame_v3_' + G.userId;
+        var o = JSON.parse(localStorage.getItem(k) || '{}');
+        o.medals = G.medals;
+        localStorage.setItem(k, JSON.stringify(o));
+      }catch(e){}
+      if(typeof saveBoardV3ToGAS_ === 'function') saveBoardV3ToGAS_();
+    }
+    if(typeof logBoardRewardToGAS_ === 'function'){
+      logBoardRewardToGAS_(p.label, p.kind, p.amount || 1,
+        MG.rewardTotals[p.totalKey || p.kind] || 0);
+    }
+    if(typeof renderBagPanel === 'function') renderBagPanel();
+    return p;
+  }
+  function spinWheel(paid){
+    ensureDaily();
+    if(MG._spinning){ if(typeof setMsg === 'function') setMsg('转盘正在转动，请稍候'); return; }
+    if(paid){
+      if(MG.coins < 300){
+        if(typeof window.showV3Alert_ === 'function') window.showV3Alert_('💰 金币不足', '当前金币 <b>' + fmt(MG.coins) + '</b>，本次转盘需要 <b>300</b> 金币。');
+        else if(typeof alert === 'function') alert('金币不足');
+        if(typeof setMsg === 'function') setMsg('金币不足，转盘需要 300 金币');
+        return;
+      }
+      spendCoins(300);
+    }else{
+      if(MG.lastSpin === mgToday()){ if(typeof setMsg === 'function') setMsg('今日免费次数已用完'); return; }
+      MG.lastSpin = mgToday();
+    }
+    MG._spinning = true;
+    MG.tasks.spins++;
+    MG.stats.spins = (MG.stats.spins || 0) + 1;
+    var w = document.getElementById('mg-wheel');
+    if(w){ w.classList.remove('spin'); void w.offsetWidth; w.classList.add('spin'); }
+    setTimeout(function(){
+      // 基础奖必得其一；稀有奖按组独立追加判定，可一次转盘同时拿到多项。
+      var results = [pickWeighted_(WHEEL_COMMON_PRIZES)];
+      if(Math.random() < 0.10) results.push(pickRandom_(wheelMedalPool_()));
+      if(Math.random() < 0.01) results.push(pickRandom_(WHEEL_BADGE_PRIZES));
+      if(Math.random() < 0.0001) results.push(WHEEL_PERMANENT_PRIZE);
+      results = results.map(recordWheelPrize_);
+      MG.lastWheelResult = results.map(function(p){ return (p.icon || '🎁') + ' ' + p.label; }).join(' + ');
+      MG._spinning = false;
+      saveMG();
+      if(typeof syncBackpack === 'function') syncBackpack();
+      openPanel('wheel');
+      if(typeof setMsg === 'function') setMsg('转盘获得：' + MG.lastWheelResult);
+    }, 850);
+  }
+  function claimTask(k, coins, extra){
+    ensureDaily();
+    if(MG.tasks.claimed[k]) return;
+    if(k === 'r5' && MG.tasks.rolls < 5) return;
+    if(k === 'l1' && MG.tasks.laps < 1) return;
+    if(k === 's1' && MG.tasks.spins < 1) return;
+    MG.tasks.claimed[k] = true; saveMG();
+    if(coins > 0) addCoins(coins, '每日任务');
+    if(extra === 'd6'){
+      G.dice = G.dice || {}; G.dice[6] = (G.dice[6] || 0) + 1;
+      if(typeof updateDiceUI === 'function') updateDiceUI();
+    }
+    if(extra === 'warmth'){
+      if(!G.backpack) G.backpack = [];
+      G.backpack.push({type:'warmth', name:'保暖符'});
+      if(typeof updateBackpackBtn === 'function') updateBackpackBtn();
+      if(typeof syncBackpack === 'function') syncBackpack();
+      if(typeof renderBagPanel === 'function') renderBagPanel();
+    }
+    saveMG(); openPanel('task');
+    if(typeof setMsg === 'function') setMsg('任务奖励已领取');
+  }
+  function claimAch(k, coins){
+    if(MG.achClaimed[k]) return;
+    if(k === 'a1' && MG.stats.rolls < 20) return;
+    if(k === 'a2' && (MG.stats.coinsEarned||0) < 5000) return;
+    if(k === 'a3' && (MG.lastLap||0) < 5) return;
+    MG.achClaimed[k] = true; saveMG();
+    if(coins > 0) addCoins(coins, '成就奖励');
+    openPanel('task');
+    if(typeof setMsg === 'function') setMsg('成就奖励已领取');
+  }
+  function showItemHelp(type){
+    var info = {
+      warmth:{name:'保暖符', desc:'冻结时使用 1 个，立即减少 1 回合冻结。可在奖励格掉落或在商店购买。'},
+      peace:{name:'平安符', desc:'遭遇「退后」惩罚时可选择使用，抵消本次退后效果。可在机会卡获得或在商店购买。'},
+      unfreeze:{name:'解冻道具', desc:'冻结时使用 1 个，立即减少 1 回合冻结。'}
+    }[type] || {name:type, desc:'特殊道具，可在需要时使用。'};
+    if(typeof showOv === 'function'){
+      try{
+        showOv({cls:'chance', icon:'🎁', type:'道具说明', dice:'', name:info.name, desc:info.desc,
+          btns:[{lbl:'知道了', k:'mgok', gold:true}]});
+        regA('mgok', function(){ closeOv(); });
+      }catch(e){ alert(info.name + '：' + info.desc); }
+    }else alert(info.name + '：' + info.desc);
+  }
+
+  // ---------- 钩子 ----------
+  var _origShowScreen = window.showScreen;
+  window.showScreen = function(id){
+    var r = _origShowScreen && _origShowScreen.apply(this, arguments);
+    if(id === 'screen-main') MG.onMainShown();
+    return r;
+  };
+  var _origUseBalance = window.useBalance;
+  window.useBalance = function(){
+    var r = _origUseBalance && _origUseBalance.apply(this, arguments);
+    setTimeout(function(){ MG.onMainShown(); }, 60);
+    return r;
+  };
+  var _origS2Start = window.s2Start;
+  window.s2Start = function(){
+    var r = _origS2Start && _origS2Start.apply(this, arguments);
+    MG.onMainShown();
+    return r;
+  };
+  var _origUpdateBar = window.updateBar;
+  window.updateBar = function(){
+    var r = _origUpdateBar && _origUpdateBar.apply(this, arguments);
+    try{
+      if(!MG.user && G.userId){ MG.user = G.userId; loadMG(); }
+      ensureDaily();
+      if(MG.lastLap !== G.lap){
+        var oldL = MG.lastLap, newL = G.lap;
+        MG.lastLap = newL;
+        if(newL > oldL) lapEvent(oldL, newL);
+        saveMG();
+      }
+      renderBar();
+    }catch(e){}
+    return r;
+  };
+  var _origDoRoll = window.doRoll;
+  window.doRoll = function(){
+    try{
+      var busy = G.pending || G.frozen > 0 || ![4,6,8,10,12].some(function(t){ return G.dice[t] > 0; });
+      if(!busy){
+        var inp = document.getElementById('roll-count');
+        var rn = Math.max(1, parseInt(inp ? inp.value : 1, 10) || 1);
+        MG.stats.rolls += rn;
+        ensureDaily(); MG.tasks.rolls += rn;
+        saveMG();
+      }
+    }catch(e){}
+    return _origDoRoll && _origDoRoll.apply(this, arguments);
+  };
+  var _origAddReward = window.addRewardFromText_;
+  window.addRewardFromText_ = function(t){
+    var r = _origAddReward && _origAddReward.apply(this, arguments);
+    try{
+      if(typeof t === 'string'){
+        var em = (typeof G !== 'undefined' && G._v3EffectMult) ? G._v3EffectMult : 1;
+        var m = t.match(/节操\+(\d+)/);
+        if(m) addCoins((parseInt(m[1],10)||0) * 10 * em, '奖励格');
+        var f = t.match(/羽毛\+(\d+)/);
+        if(f) addCoins((parseInt(f[1],10)||0) * 5 * em, '奖励格');
+      }
+    }catch(e){}
+    return r;
+  };
+  var _origEndTurn = window.endTurn;
+  window.endTurn = function(){
+    try{
+      // 连续投掷时保留本轮的倍数，最后一投结束后再清理。
+      if(typeof G !== 'undefined' && typeof G.nextRollCb === 'function') return _origEndTurn && _origEndTurn.apply(this, arguments);
+      G._v3EffectMult = 1;
+      G._v3RollMult = 1;
+    }catch(e){}
+    return _origEndTurn && _origEndTurn.apply(this, arguments);
+  };
+
+  MG.initForUser = initForUser;
+  MG.onMainShown = onMainShown;
+  MG.renderBar = renderBar;
+  MG.renderAll = renderAll;
+  MG.openPanel = openPanel;
+  MG.closePanel = closePanel;
+  MG.bankAction = bankAction;
+  MG.signIn = signIn;
+  MG.buyShop = buyShop;
+  MG.spinWheel = spinWheel;
+  MG.claimTask = claimTask;
+  MG.claimAch = claimAch;
+  MG.showItemHelp = showItemHelp;
+  MG.addCoins = addCoins;
+  MG.spendCoins = spendCoins;
+  MG.netWorth = netWorth;
+  MG.getRewardTotals = getRewardTotals;
+  MG.mergeRewardTotals = mergeRewardTotals;
+  MG.noteRewardTotal = noteRewardTotal;
+  MG.countTodayNewbieReplies = countTodayNewbieReplies_;
+  window.__getMGPortableData = function(){
+    return {
+      coins: MG.coins, bank: MG.bank,
+      lastSign: MG.lastSign, lastSpin: MG.lastSpin, signStreak: MG.signStreak,
+      tasks: MG.tasks, achClaimed: MG.achClaimed,
+      stats: MG.stats, lastLap: MG.lastLap,
+      rewardTotals: getRewardTotals(),
+      lastWheelResult: MG.lastWheelResult || '',
+      signCheck: MG.signCheck || {date:'', count:0}
+    };
+  };
+  window.__applyMGPortableData = function(o){
+    if(!o || typeof o !== 'object') return;
+    MG.coins = parseInt(o.coins, 10) || 0;
+    MG.bank = parseInt(o.bank, 10) || 0;
+    MG.lastSign = o.lastSign || '';
+    MG.lastSpin = o.lastSpin || '';
+    MG.signStreak = parseInt(o.signStreak, 10) || 0;
+    MG.tasks = (o.tasks && typeof o.tasks === 'object') ? o.tasks : {date:'',rolls:0,laps:0,spins:0,claimed:{}};
+    if(!MG.tasks.claimed) MG.tasks.claimed = {};
+    MG.achClaimed = (o.achClaimed && typeof o.achClaimed === 'object') ? o.achClaimed : {};
+    MG.stats = Object.assign({rolls:0,laps:0,spins:0,coinsEarned:0}, o.stats || {});
+    MG.lastLap = (typeof o.lastLap === 'number') ? o.lastLap : (G.lap || 0);
+    MG.rewardTotals = Object.assign({}, EMPTY_REWARD_TOTALS, (o.rewardTotals && typeof o.rewardTotals === 'object') ? o.rewardTotals : {});
+    MG.lastWheelResult = o.lastWheelResult || '';
+    MG.signCheck = (o.signCheck && typeof o.signCheck === 'object') ? o.signCheck : {date:'', count:0};
+    ensureRewardTotals_();
+    MG.user = G.userId || MG.user;
+    saveMG(); renderBar();
+  };
+  window.MG = MG;
+
+  console.log('MG v3.5 loaded');
+})();
