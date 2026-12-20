@@ -771,7 +771,8 @@ function saveBoardV3ToGAS_(){
       if(window.MG && typeof window.MG.getRewardTotals === 'function') mgTotals = window.MG.getRewardTotals();
       if(window.MG){ mgCoins=parseInt(MG.coins,10)||0; mgBank=parseInt(MG.bank,10)||0; mgNet = (typeof MG.netWorth==='function')?MG.netWorth():(mgCoins+mgBank); }
     }catch(e){}
-    var extra=JSON.stringify({forumRemainder:G.forumRemainder,manualEarnedSnap:G.manualEarnedSnap,forumCreditedByDay:G.forumCreditedByDay,dice:G.dice,rewardTotals:mgTotals,coins:mgCoins,bank:mgBank,netWorth:mgNet});
+    var mgState=null; try{ if(window.__getMGPortableData) mgState=window.__getMGPortableData(); }catch(e){}
+      var extra=JSON.stringify({forumRemainder:G.forumRemainder,manualEarnedSnap:G.manualEarnedSnap,forumCreditedByDay:G.forumCreditedByDay,dice:G.dice,backpack:G.backpack||[],rewards:G.rewards||{},pos:G.pos||0,frozen:G.frozen||0,rollCount:G.rollCount||0,moveCount:G.moveCount||0,rewardTotals:mgTotals,coins:mgCoins,bank:mgBank,netWorth:mgNet,mg:mgState});
     var qs='sheet=大富翁玩家进度&save=1&id='+encodeURIComponent(G.userId)
       +'&forum_uid='+encodeURIComponent(G.forumUid||'')
       +'&lap='+(G.lap||0)+'&pos='+(G.pos||0)
