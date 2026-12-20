@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>大富翁走格子 v3.6 - SSTM</title>
+<title>大富翁走格子 v3.7 - SSTM</title>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -735,6 +735,22 @@ function logBoardActivityToGAS_(uid, date, replies, citations){
     (new Image()).src=GAS_URL+'?'+qs+'&_t='+Date.now();
   }catch(e){ console.warn('GAS activity log failed', e); }
 }
+function logBoardSignInToGAS_(payload){
+  if(!GAS_URL || !G.userId) return;
+  try{
+    var p = payload || {};
+    var qs='sheet='+encodeURIComponent('大富翁签到记录')
+      +'&type=signin_log'
+      +'&user_id='+encodeURIComponent(G.userId||'')
+      +'&forum_uid='+encodeURIComponent((typeof getLoginUid_==='function'?getLoginUid_():'')||G.forumUid||'')
+      +'&date='+encodeURIComponent(p.date||new Date().toISOString().slice(0,10))
+      +'&streak='+encodeURIComponent(String(p.streak||0))
+      +'&reward='+encodeURIComponent(String(p.reward||0))
+      +'&newbie_count='+encodeURIComponent(String(p.newbieCount||0))
+      +'&_t='+Date.now();
+    (new Image()).src = GAS_URL + '?' + qs;
+  }catch(e){}
+}
 function logBoardRewardToGAS_(label, kind, amount, totalVal){
   if(!GAS_URL || !G.userId) return;
   try{
@@ -750,11 +766,12 @@ function logBoardRewardToGAS_(label, kind, amount, totalVal){
 function saveBoardV3ToGAS_(){
   if(!GAS_URL || !G.userId) return;
   try{
-    var mgTotals = null;
+    var mgTotals = null, mgCoins=0, mgBank=0, mgNet=0;
     try{
       if(window.MG && typeof window.MG.getRewardTotals === 'function') mgTotals = window.MG.getRewardTotals();
+      if(window.MG){ mgCoins=parseInt(MG.coins,10)||0; mgBank=parseInt(MG.bank,10)||0; mgNet = (typeof MG.netWorth==='function')?MG.netWorth():(mgCoins+mgBank); }
     }catch(e){}
-    var extra=JSON.stringify({forumRemainder:G.forumRemainder,manualEarnedSnap:G.manualEarnedSnap,dice:G.dice,rewardTotals:mgTotals});
+    var extra=JSON.stringify({forumRemainder:G.forumRemainder,manualEarnedSnap:G.manualEarnedSnap,forumCreditedByDay:G.forumCreditedByDay,dice:G.dice,rewardTotals:mgTotals,coins:mgCoins,bank:mgBank,netWorth:mgNet});
     var qs='sheet=大富翁玩家进度&save=1&id='+encodeURIComponent(G.userId)
       +'&forum_uid='+encodeURIComponent(G.forumUid||'')
       +'&lap='+(G.lap||0)+'&pos='+(G.pos||0)
@@ -762,6 +779,10 @@ function saveBoardV3ToGAS_(){
       +'&replies_rem='+(G.forumRemainder.replies||0)
       +'&citations_rem='+(G.forumRemainder.citations||0)
       +'&medals='+encodeURIComponent(JSON.stringify(G.medals||{}))
+      +'&coins='+encodeURIComponent(String(mgCoins))
+      +'&bank='+encodeURIComponent(String(mgBank))
+      +'&net_worth='+encodeURIComponent(String(mgNet))
+      +'&reward_totals='+encodeURIComponent(JSON.stringify(mgTotals||{}))
       +'&extra='+encodeURIComponent(extra)
       +'&_t='+Date.now();
     (new Image()).src=GAS_URL+'?'+qs;
@@ -1683,19 +1704,37 @@ function applyCell(cell,dice,raw,result){
 // ================================================================
 // MOVEMENT HELPERS
 // ================================================================
-function moveSteps(steps){
+function triggerLandedCell_(sourceLabel){
+  var cell = BOARD[G.pos];
+  if(!cell){ endTurn(); return; }
+  if(G._cardLandingTriggered){
+    G._cardLandingTriggered = false;
+    endTurn();
+    return;
+  }
+  G._cardLandingTriggered = true;
+  try{
+    setMsg((sourceLabel||'移动') + '，落在「' + cell.name + '」并触发效果');
+    applyCell(cell, '-', '-', (sourceLabel||'卡片效果'));
+  }catch(e){
+    G._cardLandingTriggered = false;
+    endTurn();
+  }
+}
+function moveSteps(steps, sourceLabel){
   if(!steps){ endTurn(); return; }
   var n=Math.abs(steps), dir=steps>0?1:-1;
   var path=[], cur=G.pos;
   for(var i=0;i<n;i++){ cur=(cur+dir+BOARD.length)%BOARD.length; path.push(cur); }
-  animWalk(path,()=>{ G.pos=cur; hlCell(G.pos); updateBar(); endTurn(); });
+  animWalk(path,()=>{ G.pos=cur; hlCell(G.pos); updateBar(); triggerLandedCell_(sourceLabel||'移动'); });
 }
 
-function jumpTo(dest){
+function jumpTo(dest, sourceLabel){
   charMove(dest,false);
   setTimeout(()=>{ G.pos=dest; hlCell(dest); updateBar();
-    setSp('char-sprite','land'); endTurn();
+    setSp('char-sprite','land');
     document.getElementById('center-msg').textContent='传送到格 '+dest;
+    triggerLandedCell_(sourceLabel||'传送');
   },350);
 }
 
@@ -1741,14 +1780,15 @@ function showChanceCard(card,diceStr){
 
 function applyChance(card){
   var t=card.type, v=card.value;
+  G._cardLandingTriggered = false;
   if(t==='advance'){
     var p=[]; for(var i=1;i<=v;i++) p.push((G.pos+i)%BOARD.length);
-    animWalk(p,()=>{ G.pos=p[p.length-1]; hlCell(G.pos); updateBar(); endTurn(); });
+    animWalk(p,()=>{ G.pos=p[p.length-1]; hlCell(G.pos); updateBar(); triggerLandedCell_('机会卡前进'); });
   } else if(t==='retreat'){
     var p2=[]; for(var j=1;j<=v;j++) p2.push((G.pos-j+BOARD.length)%BOARD.length);
-    animWalk(p2,()=>{ G.pos=p2[p2.length-1]; hlCell(G.pos); updateBar(); endTurn(); });
-  } else if(t==='goto'){ jumpTo(v);
-  } else if(t==='random'){ jumpTo(Math.floor(Math.random()*BOARD.length));
+    animWalk(p2,()=>{ G.pos=p2[p2.length-1]; hlCell(G.pos); updateBar(); triggerLandedCell_('机会卡后退'); });
+  } else if(t==='goto'){ jumpTo(v,'机会卡传送');
+  } else if(t==='random'){ jumpTo(Math.floor(Math.random()*BOARD.length),'机会卡随机传送');
   } else if(t==='extra_roll'){ G.pending=false; updateDiceUI(); setMsg('获得额外投骰机会！');
   } else if(t==='unfreeze'){ G.backpack.push({type:'unfreeze',name:'解冻道具'}); updateBackpackBtn(); syncBackpack(); endTurn(); setMsg('获得解冻道具，已存入背包！');
   } else if(t==='reward'){
@@ -1757,7 +1797,7 @@ function applyChance(card){
     updateRewardBar_();
     endTurn();
     setMsg(typeof v==='string'&&v?'已记录累计：'+v:'已记录奖励');
-  } else if(t==='next_reward'){ jumpTo(nextRewardCell());
+  } else if(t==='next_reward'){ jumpTo(nextRewardCell(),'机会卡前往奖励格');
   } else if(t==='nothing'){
     G.backpack.push({type:'peace',name:'平安符'});
     updateBackpackBtn(); syncBackpack();
@@ -1793,9 +1833,10 @@ function showFateCard(card,diceStr){
 
 function applyFate(card){
   var t=card.type, v=card.value;
+  G._cardLandingTriggered = false;
   if(t==='freeze'){ G.frozen=v; updateBar(); setSp('char-sprite','frozen'); endTurn(); setMsg('冻结 '+v+' 回合');
-  } else if(t==='next_reward'){ jumpTo(nextRewardCell());
-  } else if(t==='goto_double'){ G.doubleNext=true; jumpTo(0);
+  } else if(t==='next_reward'){ jumpTo(nextRewardCell(),'命运卡前往奖励格');
+  } else if(t==='goto_double'){ G.doubleNext=true; jumpTo(0,'命运卡回到起点');
   } else if(t==='double_next'){ G.doubleNext=true; endTurn(); setMsg('下次投骰点数翻倍！');
   } else if(t==='extra_chance'){
     var cc=CHANCE_CARDS[Math.floor(Math.random()*CHANCE_CARDS.length)];
@@ -1805,8 +1846,8 @@ function applyFate(card){
   } else if(t==='retreat_rnd'){
     var steps=Math.floor(Math.random()*v)+1;
     var p=[]; for(var m=1;m<=steps;m++) p.push((G.pos-m+BOARD.length)%BOARD.length);
-    animWalk(p,()=>{ G.pos=p[p.length-1]; hlCell(G.pos); updateBar(); endTurn(); });
-  } else if(t==='goto'){ jumpTo(v);
+    animWalk(p,()=>{ G.pos=p[p.length-1]; hlCell(G.pos); updateBar(); triggerLandedCell_('命运卡后退'); });
+  } else if(t==='goto'){ jumpTo(v,'命运卡传送');
   } else { endTurn(); }
 }
 
@@ -2753,6 +2794,7 @@ window.__applyPortableSaveData=async function(data){
 <!-- v3.4 2026-12-06 论坛抓取按本机日期锁定活动区间；非活动期输入 SSTM 解锁自选日期；签到按钮文案调整 -->
 <!-- v3.5 2026-12-07 主画面可纵向滚动，窄宽度/矮视窗下可滚动到「更新/存档/读档」按钮 -->
 <!-- v3.6 2026-12-20 每日签到成功改为游戏风格弹窗，显示已经成功签到+领取金币 -->
+<!-- v3.7 2026-12-20 修正论坛抓取部分兑换重复累计；免费转盘需当日新手区回复5次；签到云端记录；机会/命运落点再触发；勋章奖不并发节操羽毛；富豪榜云端排行；成就扩充折叠；玩家进度完整奖励记录 -->
 <!-- v3.5 2026-12-07 主画面改为可纵向滚动，窄宽度/矮视窗下可滚动到「更新/存档/读档」按钮 -->
 <div id="v3-alert-overlay">
   <div id="v3-alert-box">
