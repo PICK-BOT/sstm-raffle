@@ -2,10 +2,11 @@
  * board_game v3 — 登入 UID、云端逐日活跃度、勋章圈数、自动投掷、倍数骰子等
  * v3.4：论坛抓取按本机日期锁定活动区间；非活动期输入 SSTM 解锁自选日期；签到按钮文案调整
  * v3.5：主画面可纵向滚动，窄宽度/矮视窗下可滚动到「更新/存档/读档」按钮
+ * v3.6：每日签到成功改为游戏风格弹窗，显示已经成功签到+领取金币
  */
 (function(){
   'use strict';
-  var BG_V3_VERSION = 'v3.5';
+  var BG_V3_VERSION = 'v3.6';
   var BG_ACTIVITY_SHEET = '大富翁返乡活跃度';
   var BG_LOGIN_UID_KEY = 'boardGameLoginUid_v1';
   var BG_LOGIN_ID_UID_MAP = 'boardGameIdUidMap_v1';
@@ -1612,6 +1613,10 @@
       if(typeof updateDiceUI === 'function') updateDiceUI();
     }
     saveMG(); openPanel('sign');
+    var rewardMsg = '已经成功签到！<br><br>领取金币：<span style="color:#FFD93D;font-weight:800;font-size:1.25em">+' + fmt(reward) + '</span>' + (MG.signStreak===7 ? '<br><span style="color:#90CAF9">连续 7 天额外奖励：d6 ×1</span>' : '') + '<br><br><span style="opacity:.75;font-size:.88em">连续签到：第 ' + MG.signStreak + ' 天</span>';
+    if(typeof showV3Alert_ === 'function'){
+      showV3Alert_('📅 签到成功', rewardMsg);
+    }
     if(typeof setMsg === 'function') setMsg('签到成功：+' + fmt(reward) + ' 金币' + (MG.signStreak===7?' + d6 ×1':''));
   }
   function bankAction(type){
@@ -1926,5 +1931,5 @@
   };
   window.MG = MG;
 
-  console.log('MG v3.5 loaded');
+  console.log('MG v3.6 loaded');
 })();
