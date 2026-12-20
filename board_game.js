@@ -1937,7 +1937,7 @@
   }
   function claimAch(k, coins){
     if(MG.achClaimed[k]) return;
-    if(k === 'a1' && MG.stats.rolls < 20) return;
+    // 兼容舊成就鍵（條件以面板顯示為準；保留舊鍵最低防呆）
     if(k === 'a2' && (MG.stats.coinsEarned||0) < 5000) return;
     if(k === 'a3' && (MG.lastLap||0) < 5) return;
     MG.achClaimed[k] = true; saveMG();
