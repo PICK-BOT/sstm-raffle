@@ -9,11 +9,11 @@
  * v3.10：成就名稱移除(高難度)備註；簽到成就最高30天；節操/羽毛增加多階段成就
  * v3.11：簽到成就追加14天
  * v3.12：追加5種成就系列（探索/存款/持幣/骰子收藏/綜合），獎勵含各面骰子、保暖符、平安符
- * v3.19：追加命運/機會/獎勵格觸發次數成就（各3階段）
+ * v3.20：追加命運/機會/獎勵格觸發次數成就（各3階段）
  */
 (function(){
   'use strict';
-  var BG_V3_VERSION = 'v3.19';
+  var BG_V3_VERSION = 'v3.20';
   var BG_ACTIVITY_SHEET = '大富翁返乡活跃度';
   var BG_LOGIN_UID_KEY = 'boardGameLoginUid_v1';
   var BG_LOGIN_ID_UID_MAP = 'boardGameIdUidMap_v1';
@@ -638,8 +638,14 @@
       var cloud = await fetchActivityAll_(uid);
       var deduped = mergeByDay_(raw.byDay || {}, cloud.rows, startDate, endDate);
       fffCloseLoading();
+      var remR = parseInt((G.forumRemainder && G.forumRemainder.replies) || 0, 10) || 0;
+      var remC = parseInt((G.forumRemainder && G.forumRemainder.citations) || 0, 10) || 0;
+      var availR = (parseInt(deduped.netR,10)||0) + remR;
+      var availC = (parseInt(deduped.netC,10)||0) + remC;
       var html = '可新增：<b style="color:#FFD93D">' + deduped.netR + '</b> 回复 / <b style="color:#FFD93D">' + deduped.netC + '</b> 被引用';
       html += '<br><small style="opacity:.65">区间总计 ' + raw.replies + ' / ' + raw.citations + '</small>';
+      html += '<br>未兑换库存：<b style="color:#7CFC90">' + remR + '</b> 回复 / <b style="color:#7CFC90">' + remC + '</b> 被引用';
+      html += '<br>本次可兑换合计：<b style="color:#FFD93D">' + availR + '</b> 回复 / <b style="color:#FFD93D">' + availC + '</b> 被引用';
       if(deduped.skippedDates.length){
         html += '<br><small style="color:#ffb347">以下日期云端已有记录（仅 +0）：' +
           deduped.skippedDates.slice(0, 8).map(function(d){ return d.slice(5); }).join('、') + '</small>';
@@ -648,14 +654,16 @@
         uid: uid, startDate: startDate, endDate: endDate,
         rawR: raw.replies, rawC: raw.citations,
         netR: deduped.netR, netC: deduped.netC,
+        remR: remR, remC: remC,
+        availR: availR, availC: availC,
         byDay: deduped.netByDay, skippedDates: deduped.skippedDates
       };
       window._fffPendingRedeem = true;
       fffOpenResult(html, '选择兑换方式');
       var pr = document.getElementById('fff-partial-r');
       var pc = document.getElementById('fff-partial-c');
-      if(pr) pr.value = String(deduped.netR);
-      if(pc) pc.value = String(deduped.netC);
+      if(pr) pr.value = String(availR);
+      if(pc) pc.value = String(availC);
       var box = document.getElementById('fff-redeem-partial');
       if(box) box.style.display = 'none';
     }catch(err){
@@ -689,16 +697,19 @@
     fffCloseResult();
     if(!_fffResult) return;
     var r = _fffResult;
-    var useR = r.netR, useC = r.netC;
+    var availR = parseInt((r.availR != null ? r.availR : r.netR),10) || 0;
+    var availC = parseInt((r.availC != null ? r.availC : r.netC),10) || 0;
+    var useR = availR, useC = availC;
     if(window._fffPendingRedeem){
       var choice = window._fffRedeemChoice || 'all';
       if(choice === 'partial'){
-        useR = Math.min(r.netR, parseInt((document.getElementById('fff-partial-r') || {}).value, 10) || 0);
-        useC = Math.min(r.netC, parseInt((document.getElementById('fff-partial-c') || {}).value, 10) || 0);
-        G.forumRemainder.replies = (G.forumRemainder.replies || 0) + (r.netR - useR);
-        G.forumRemainder.citations = (G.forumRemainder.citations || 0) + (r.netC - useC);
-        updateForumRemainderUI_();
+        useR = Math.min(availR, Math.max(0, parseInt((document.getElementById('fff-partial-r') || {}).value, 10) || 0));
+        useC = Math.min(availC, Math.max(0, parseInt((document.getElementById('fff-partial-c') || {}).value, 10) || 0));
       }
+      // 未兑换库存 + 本次新增 合并成一个池；未使用部分保留为未兑换
+      G.forumRemainder.replies = Math.max(0, availR - useR);
+      G.forumRemainder.citations = Math.max(0, availC - useC);
+      updateForumRemainderUI_();
       window._fffPendingRedeem = false;
       window._fffRedeemChoice = null;
     }
@@ -2602,5 +2613,5 @@
   window.__mergeMGPortableData = mergeMGPortableData_;
   window.MG = MG;
 
-  console.log('MG v3.19 loaded');
+  console.log('MG v3.20 loaded');
 })();
