@@ -9,11 +9,11 @@
  * v3.10：成就名稱移除(高難度)備註；簽到成就最高30天；節操/羽毛增加多階段成就
  * v3.11：簽到成就追加14天
  * v3.12：追加5種成就系列（探索/存款/持幣/骰子收藏/綜合），獎勵含各面骰子、保暖符、平安符
- * v3.18：追加命運/機會/獎勵格觸發次數成就（各3階段）
+ * v3.19：追加命運/機會/獎勵格觸發次數成就（各3階段）
  */
 (function(){
   'use strict';
-  var BG_V3_VERSION = 'v3.18';
+  var BG_V3_VERSION = 'v3.19';
   var BG_ACTIVITY_SHEET = '大富翁返乡活跃度';
   var BG_LOGIN_UID_KEY = 'boardGameLoginUid_v1';
   var BG_LOGIN_ID_UID_MAP = 'boardGameIdUidMap_v1';
@@ -738,6 +738,15 @@
     if(G.frozen > 0 && (!G.frozenForumBaseline || typeof G.frozenForumBaseline !== 'object')){
       G.frozenForumBaseline = { baselineR:null, baselineC:null, creditedR:0, creditedC:0, fromDate:'', lastFetchAt:0, baselineReady:false };
       justFrozen = true;
+    }
+    // 舊版相容：v3.14 只有 creditedR/creditedC，沒有 baselineR/baselineC/baselineReady
+    if(G.frozen > 0 && G.frozenForumBaseline && typeof G.frozenForumBaseline === 'object'){
+      var b = G.frozenForumBaseline;
+      var hasNew = ('baselineReady' in b) || ('baselineR' in b) || ('baselineC' in b);
+      var hasOld = ('creditedR' in b) || ('creditedC' in b);
+      if(!hasNew && hasOld){
+        b.baselineR = 0; b.baselineC = 0; b.baselineReady = true; // 舊版以 credited 當已計入量，基準視為 0
+      }
     }
     if(G.frozen === 0){ G.frozenAt = 0; G.frozenForumBaseline = null; }
     // 凍結開始時自動抓一次基準，避免把凍結前已產生的回覆/被引用算成解凍進度
@@ -2593,5 +2602,5 @@
   window.__mergeMGPortableData = mergeMGPortableData_;
   window.MG = MG;
 
-  console.log('MG v3.18 loaded');
+  console.log('MG v3.19 loaded');
 })();

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>大富翁走格子 v3.18 - SSTM</title>
+<title>大富翁走格子 v3.19 - SSTM</title>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -441,7 +441,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 <!-- ===== SCREEN 1: ID ===== -->
 <div id="screen-id" class="screen active">
   <div class="glass-card">
-    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.18</span></h2>
+    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.19</span></h2>
     <p>输入论坛 ID 与 UID 开始游戏</p>
     <input id="inp-id" class="inp" type="text" placeholder="论坛 ID" maxlength="50"
       onkeydown="if(event.key==='Enter')s1Confirm()">
@@ -491,7 +491,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 
 <!-- ===== SCREEN 3: MAIN ===== -->
 <div id="screen-main" class="screen">
-  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.18</span></h1>
+  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.19</span></h1>
 
   <div id="player-bar">
     <div id="p-avatar"></div>
@@ -2437,14 +2437,11 @@ async function fffFetchSheetBaseline(uid,startDate,endDate){
 }
 
 async function fffProxyGet(url){
-  // sessionStorage 页面缓存
-  const sk='fff_'+url;
-  try{const hit=sessionStorage.getItem(sk);if(hit)return hit;}catch(e){}
+  // 注意：不要用 sessionStorage 永久缓存论坛页面，否则重新抓取会拿到旧页面导致计数不更新
 
   // ① 优先：GAS 云端代理（Google试算表后台转发，完美抓取）
   try{
     const text=await _bgGasProxyGet_(url);
-    try{sessionStorage.setItem(sk,text);}catch(e){}
     return text;
   }catch(e){
     console.warn('[board-proxy] GAS FAIL:',e.message||e);
@@ -2459,7 +2456,6 @@ async function fffProxyGet(url){
     if(!resp.ok)throw new Error('HTTP_'+resp.status);
     const text=await resp.text();
     if(!_bgProxyOkText_(text))throw new Error('empty_response');
-    try{sessionStorage.setItem(sk,text);}catch(e){}
     return text;
   }catch(e){
     console.warn('[board-proxy] Vercel FAIL:',e.message||e);
