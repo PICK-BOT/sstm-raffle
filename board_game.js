@@ -9,11 +9,11 @@
  * v3.10：成就名稱移除(高難度)備註；簽到成就最高30天；節操/羽毛增加多階段成就
  * v3.11：簽到成就追加14天
  * v3.12：追加5種成就系列（探索/存款/持幣/骰子收藏/綜合），獎勵含各面骰子、保暖符、平安符
- * v3.16：追加命運/機會/獎勵格觸發次數成就（各3階段）
+ * v3.17：追加命運/機會/獎勵格觸發次數成就（各3階段）
  */
 (function(){
   'use strict';
-  var BG_V3_VERSION = 'v3.16';
+  var BG_V3_VERSION = 'v3.17';
   var BG_ACTIVITY_SHEET = '大富翁返乡活跃度';
   var BG_LOGIN_UID_KEY = 'boardGameLoginUid_v1';
   var BG_LOGIN_ID_UID_MAP = 'boardGameIdUidMap_v1';
@@ -876,16 +876,16 @@
       try{ if(typeof window.closeV3Alert_==='function') window.closeV3Alert_(); }catch(e){}
       var msg = '抓取完成（'+startDate+' ~ '+endDate+'）<br>冻结后新增：回复 <b>'+availR+'</b> / 被引用 <b>'+availC+'</b><br>本次新计入：回复 <b>'+addR+'</b> / 被引用 <b>'+addC+'</b><br>当前可用：回复 <b>'+(G.forumRemainder.replies||0)+'</b> / 被引用 <b>'+(G.forumRemainder.citations||0)+'</b>';
       var extra = '<br><span style="opacity:.75;font-size:12px">可点击「消耗 5 回复解冻」或「消耗 1 被引用解冻」</span>';
-      if(addR===0 && addC===0 && (totalR>0 || totalC>0)){
-        extra += '<br><div style="margin-top:8px;opacity:.85;font-size:12px">如果你已经在冻结后回复/被引用，但这里没抓到新增，可点下面按钮修正（不会要求你再回复）。</div>'
-          + '<div style="margin-top:8px"><button id="bg-frz-force-count" style="padding:8px 10px;border-radius:8px;border:0;cursor:pointer;background:#ef6c00;color:#fff">我已回复/被引用，重新计入这次抓取结果</button></div>';
+      if((totalR>0 || totalC>0)){
+        extra += '<br><div style="margin-top:8px;opacity:.85;font-size:12px">如果数字不对（你确定冻结后已经回复/被引用，但没被正确计入），可点下面按钮修正（不会要求你再回复）。</div>'
+          + '<div style="margin-top:8px"><button id="bg-frz-force-count" style="padding:8px 10px;border-radius:8px;border:0;cursor:pointer;background:#ef6c00;color:#fff">我已回复/被引用，按本次抓取结果重新计入</button></div>';
       }
       if(typeof window.showV3Alert_==='function') window.showV3Alert_('📡 抓取完成', msg + extra);
-      if(addR===0 && addC===0 && (totalR>0 || totalC>0)){
+      if((totalR>0 || totalC>0)){
         setTimeout(function(){
           var btn=document.getElementById('bg-frz-force-count');
           if(btn) btn.onclick=function(){
-            // 把本次抓到的總數視為凍結後新增（不要求再回覆）
+            // 把本次抓到的總數視為凍結後可用（不要求再回覆）
             G.frozenForumBaseline = G.frozenForumBaseline || { baselineR:0, baselineC:0, creditedR:0, creditedC:0, fromDate:startDate, lastFetchAt:0, baselineReady:true };
             G.frozenForumBaseline.baselineR = 0;
             G.frozenForumBaseline.baselineC = 0;
@@ -907,7 +907,7 @@
             try{ if(typeof saveV3State_==='function') saveV3State_(); }catch(e){}
             try{ if(typeof syncBackpack==='function') syncBackpack(); }catch(e){}
             try{ if(typeof window.closeV3Alert_==='function') window.closeV3Alert_(); }catch(e){}
-            if(typeof window.showV3Alert_==='function') window.showV3Alert_('📡 已重新计入', '已把本次抓取结果计入解冻进度（不需要再回复）。<br>本次计入：回复 <b>'+addR2+'</b> / 被引用 <b>'+addC2+'</b><br>当前可用：回复 <b>'+(G.forumRemainder.replies||0)+'</b> / 被引用 <b>'+(G.forumRemainder.citations||0)+'</b>');
+            if(typeof window.showV3Alert_==='function') window.showV3Alert_('📡 已重新计入', '已按本次抓取结果重新计入解冻进度（不需要再回复）。<br>本次计入：回复 <b>'+addR2+'</b> / 被引用 <b>'+addC2+'</b><br>当前可用：回复 <b>'+(G.forumRemainder.replies||0)+'</b> / 被引用 <b>'+(G.forumRemainder.citations||0)+'</b>');
             try{ showFreezeOv(); }catch(e){}
           };
         },50);
@@ -2593,5 +2593,5 @@
   window.__mergeMGPortableData = mergeMGPortableData_;
   window.MG = MG;
 
-  console.log('MG v3.16 loaded');
+  console.log('MG v3.17 loaded');
 })();
