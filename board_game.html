@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>大富翁走格子 v3.17 - SSTM</title>
+<title>大富翁走格子 v3.18 - SSTM</title>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -441,7 +441,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 <!-- ===== SCREEN 1: ID ===== -->
 <div id="screen-id" class="screen active">
   <div class="glass-card">
-    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.17</span></h2>
+    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.18</span></h2>
     <p>输入论坛 ID 与 UID 开始游戏</p>
     <input id="inp-id" class="inp" type="text" placeholder="论坛 ID" maxlength="50"
       onkeydown="if(event.key==='Enter')s1Confirm()">
@@ -491,7 +491,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 
 <!-- ===== SCREEN 3: MAIN ===== -->
 <div id="screen-main" class="screen">
-  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.17</span></h1>
+  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.18</span></h1>
 
   <div id="player-bar">
     <div id="p-avatar"></div>
@@ -1157,6 +1157,7 @@ function goFresh(){
   clearPos(G.userId);
   window._balanceDice=null;
   window._mergeBalance=false;
+  window._freshStart=true;
   calcDice();
   showScreen('screen-dice');
 }
@@ -1199,7 +1200,9 @@ function s2Start(){
   window._balanceDice=null;
   G.dice={4:r[4]||0,6:r[6]||0,8:r[8]||0,10:r[10]||0,12:r[12]||0};
   G.sel=[4,6,8,10,12].find(t=>G.dice[t]>0)||4;
-  if(isMerge){ G.pos=loadPos(G.userId); } else { G.pos=0; clearPos(G.userId); }
+  if(isMerge || !window._freshStart){ G.pos=loadPos(G.userId); }
+  else { G.pos=0; clearPos(G.userId); }
+  window._freshStart=false;
   loadRewards_(G.userId);
   buildBoard(); updateDiceUI(); updateBar();
   charMove(G.pos,true); hlCell(G.pos);
