@@ -6,10 +6,12 @@
  * v3.7：修正论坛抓取部分兑换后重复累计；免费转盘需当日新手保护区回复5次；签到云端记录；机会/命运落点再触发；勋章奖不并发节操羽毛；富豪榜云端排行；成就扩充折叠；玩家进度完整奖励记录
  * v3.8：转盘支持1/5/10/全额金币连转；成就独立按鈕與高難度/低金幣/勳章獎勵；雲端獎勵名稱中文化
  * v3.9：修正機會/命運格 NaN 顯示；凍結/任務狀態持久化防 F5/重登規避；登入記住但不自動登入，新增登出
+ * v3.10：成就名稱移除(高難度)備註；簽到成就最高30天；節操/羽毛增加多階段成就
+ * v3.11：簽到成就追加14天
  */
 (function(){
   'use strict';
-  var BG_V3_VERSION = 'v3.9';
+  var BG_V3_VERSION = 'v3.11';
   var BG_ACTIVITY_SHEET = '大富翁返乡活跃度';
   var BG_LOGIN_UID_KEY = 'boardGameLoginUid_v1';
   var BG_LOGIN_ID_UID_MAP = 'boardGameIdUidMap_v1';
@@ -1155,6 +1157,7 @@
     updateLapUI_(); updateMultUI_(); renderRewardPanel_(); renderWarmthBar_(); updateForumRemainderUI_();
     if(G.frozen>0){ try{ if(typeof showFreezeOv==='function') showFreezeOv(); }catch(e){} }
     runTutorial_();
+    try{ fetchBoardStateFromCloud_().then(function(d){ if(d&&d.ok&&d.found) applyCloudBoardState_(d); }); }catch(e){}
   };
   window.s2Start = s2Start;
 
@@ -1169,6 +1172,7 @@
     updateLapUI_(); updateMultUI_(); renderRewardPanel_(); renderWarmthBar_(); updateForumRemainderUI_();
     if(G.frozen>0){ try{ if(typeof showFreezeOv==='function') showFreezeOv(); }catch(e){} }
     runTutorial_();
+    try{ fetchBoardStateFromCloud_().then(function(d){ if(d&&d.ok&&d.found) applyCloudBoardState_(d); }); }catch(e){}
   };
   window.useBalance = useBalance;
 
@@ -1268,6 +1272,35 @@
         return { id:String(r.id||r.user_id||'').trim(), uid:String(r.forum_uid||r.uid||'').trim(), net:parseInt(r.net_worth||r.net||0,10)||0, at:r.updated_at||r.at||'' };
       }).filter(function(r){ return r.id && r.net>=0; }).sort(function(a,b){ return b.net-a.net; });
     }catch(e){ return []; }
+  }
+  async function fetchBoardStateFromCloud_(){
+    try{
+      if(typeof GAS_URL==='undefined' || !GAS_URL || !window.G || !G.userId) return null;
+      return await _mgJsonp({action:'board_state', user_id:String(G.userId||''), id:String(G.userId||'')}, 12000);
+    }catch(e){ return null; }
+  }
+  function applyCloudBoardState_(data){
+    try{
+      if(!data || !data.ok || !data.found || !data.row) return false;
+      var r = data.row; var ex = r.extra || {};
+      // 只在本地沒有明確位置/進度時，或雲端有更新位置時補回
+      if(ex.pos != null && !isNaN(parseInt(ex.pos,10))) G.pos = Math.max(0, Math.min((typeof BOARD!=='undefined'?BOARD.length-1:27), parseInt(ex.pos,10)||0));
+      if(ex.frozen != null) G.frozen = Math.max(0, parseInt(ex.frozen,10)||0);
+      if(ex.dice && typeof ex.dice==='object') G.dice = Object.assign({}, G.dice, ex.dice);
+      if(Array.isArray(ex.backpack) && ex.backpack.length) G.backpack = ex.backpack;
+      if(ex.rewards && typeof ex.rewards==='object') G.rewards = Object.assign({seiso:0,feather:0}, ex.rewards);
+      if(ex.forumRemainder && typeof ex.forumRemainder==='object') G.forumRemainder = Object.assign(G.forumRemainder||{replies:0,citations:0}, ex.forumRemainder);
+      if(ex.forumCreditedByDay && typeof ex.forumCreditedByDay==='object') G.forumCreditedByDay = Object.assign(G.forumCreditedByDay||{}, ex.forumCreditedByDay);
+      if(ex.rollCount!=null) G.rollCount = parseInt(ex.rollCount,10)||0;
+      if(ex.moveCount!=null) G.moveCount = parseInt(ex.moveCount,10)||0;
+      if(r.lap!=null) G.lap = Math.max(G.lap||0, parseInt(r.lap,10)||0);
+      try{ if(typeof savePos==='function') savePos(G.userId, G.pos||0); }catch(e){}
+      try{ if(typeof saveV3State_==='function') saveV3State_(); }catch(e){}
+      try{ if(typeof charMove==='function') charMove(G.pos||0,true); if(typeof hlCell==='function') hlCell(G.pos||0); }catch(e){}
+      try{ if(typeof updateDiceUI==='function') updateDiceUI(); if(typeof updateBar==='function') updateBar(); if(typeof updateBackpackBtn==='function') updateBackpackBtn(); if(typeof updateRewardBar_==='function') updateRewardBar_(); }catch(e){}
+      if(G.frozen>0){ try{ if(typeof showFreezeOv==='function') showFreezeOv(); }catch(e){} }
+      return true;
+    }catch(e){ return false; }
   }
   function saveMGToCloud_(reason){
     try{
@@ -1619,35 +1652,44 @@
       var totalFeather = (window.G && G.rewards && G.rewards.feather) ? G.rewards.feather : 0;
       var rt = (typeof getRewardTotals === 'function') ? getRewardTotals() : {};
       var h3 = '';
-      h3 += achCat('wealth','💰 财富成就（高难度）',[
+      h3 += achCat('wealth','💰 财富成就',[
         {key:'a1', name:'小有积蓄', desc:'累计获得 5,000 金币', rewardCoins:200, ok:function(){return coinsEarned>=5000;}, progress:function(){return fmt(coinsEarned)+' / 5,000';}},
         {key:'a2', name:'财富成长', desc:'累计获得 20,000 金币', rewardCoins:500, ok:function(){return coinsEarned>=20000;}, progress:function(){return fmt(coinsEarned)+' / 20,000';}},
         {key:'wealth_50k', name:'万元俱乐部', desc:'累计获得 50,000 金币', rewardCoins:800, rewardMedal:'medalLetter30d', rewardMedalLabel:'30天字母勋章 x1', ok:function(){return coinsEarned>=50000;}, progress:function(){return fmt(coinsEarned)+' / 50,000';}},
         {key:'wealth_100k', name:'富豪之路', desc:'累计获得 100,000 金币', rewardCoins:1200, rewardMedal:'medalTentacle30d', rewardMedalLabel:'30天触手勋章 x1', ok:function(){return coinsEarned>=100000;}, progress:function(){return fmt(coinsEarned)+' / 100,000';}}
       ]);
-      h3 += achCat('lap','🏁 圈数成就（高难度）',[
+      h3 += achCat('lap','🏁 圈数成就',[
         {key:'a3', name:'初入赛道', desc:'完成 10 圈', rewardCoins:300, ok:function(){return laps>=10;}, progress:function(){return laps+' / 10 圈';}},
         {key:'lap_30', name:'稳定推进', desc:'完成 30 圈', rewardCoins:600, rewardMedal:'medalLetter30d', rewardMedalLabel:'30天字母勋章 x1', ok:function(){return laps>=30;}, progress:function(){return laps+' / 30 圈';}},
         {key:'lap_60', name:'环岛大师', desc:'完成 60 圈', rewardCoins:1000, rewardMedal:'medalTentacle30d', rewardMedalLabel:'30天触手勋章 x1', ok:function(){return laps>=60;}, progress:function(){return laps+' / 60 圈';}}
       ]);
-      h3 += achCat('roll','🎲 掷骰成就（高难度）',[
+      h3 += achCat('roll','🎲 掷骰成就',[
         {key:'roll_100', name:'骰子常客', desc:'累计掷骰 100 次', rewardCoins:200, ok:function(){return rolls>=100;}, progress:function(){return rolls+' / 100 次';}},
         {key:'roll_300', name:'命运旅人', desc:'累计掷骰 300 次', rewardCoins:400, rewardMedal:'medalLetter30d', rewardMedalLabel:'30天字母勋章 x1', ok:function(){return rolls>=300;}, progress:function(){return rolls+' / 300 次';}},
         {key:'roll_1000', name:'永恒旅途', desc:'累计掷骰 1000 次', rewardCoins:800, rewardMedal:'medalTentacle30d', rewardMedalLabel:'30天触手勋章 x1', ok:function(){return rolls>=1000;}, progress:function(){return rolls+' / 1000 次';}}
       ]);
-      h3 += achCat('spin','🎡 转盘成就（高难度）',[
+      h3 += achCat('spin','🎡 转盘成就',[
         {key:'spin_20', name:'转盘熟手', desc:'累计转盘 20 次', rewardCoins:200, ok:function(){return spinsCount>=20;}, progress:function(){return spinsCount+' / 20 次';}},
         {key:'spin_50', name:'转盘收藏家', desc:'累计转盘 50 次', rewardCoins:400, rewardMedal:'medalLetter30d', rewardMedalLabel:'30天字母勋章 x1', ok:function(){return spinsCount>=50;}, progress:function(){return spinsCount+' / 50 次';}},
         {key:'spin_200', name:'转盘狂热', desc:'累计转盘 200 次', rewardCoins:800, rewardMedal:'medalTentacle30d', rewardMedalLabel:'30天触手勋章 x1', ok:function(){return spinsCount>=200;}, progress:function(){return spinsCount+' / 200 次';}}
       ]);
-      h3 += achCat('sign','📅 签到成就（高难度）',[
+      h3 += achCat('sign','📅 签到成就',[
         {key:'sign_7', name:'连续签到 7 天', desc:'连续签到达到 7 天（或累计签到达7天）', rewardCoins:200, ok:function(){return streak>=7 || signs>=7;}, progress:function(){return '连续 '+streak+' 天 / 累计 '+signs+' 天';}},
-        {key:'sign_30', name:'月度签到者', desc:'累计签到 30 天', rewardCoins:500, rewardMedal:'medalLetter30d', rewardMedalLabel:'30天字母勋章 x1', ok:function(){return signs>=30;}, progress:function(){return signs+' / 30 天';}},
-        {key:'sign_100', name:'长期坚持', desc:'累计签到 100 天', rewardCoins:1000, rewardMedal:'medalTentacle30d', rewardMedalLabel:'30天触手勋章 x1', ok:function(){return signs>=100;}, progress:function(){return signs+' / 100 天';}}
+        {key:'sign_14', name:'连续签到 14 天', desc:'连续签到达到 14 天（或累计签到达14天）', rewardCoins:350, ok:function(){return streak>=14 || signs>=14;}, progress:function(){return '连续 '+streak+' 天 / 累计 '+signs+' 天';}},
+        {key:'sign_30', name:'月度签到者', desc:'累计签到 30 天', rewardCoins:500, rewardMedal:'medalLetter30d', rewardMedalLabel:'30天字母勋章 x1', ok:function(){return signs>=30;}, progress:function(){return signs+' / 30 天';}}
       ]);
-      h3 += achCat('collect','🎁 收集成就（高难度）',[
+      h3 += achCat('collect','🎁 收集成就',[
+        {key:'seiso_100', name:'节操入门', desc:'累计获得节操 100', rewardCoins:100, ok:function(){return totalSeiso>=100;}, progress:function(){return totalSeiso+' / 100';}},
+        {key:'seiso_300', name:'节操小富', desc:'累计获得节操 300', rewardCoins:150, ok:function(){return totalSeiso>=300;}, progress:function(){return totalSeiso+' / 300';}},
         {key:'seiso_500', name:'节操收藏家', desc:'累计获得节操 500', rewardCoins:200, ok:function(){return totalSeiso>=500;}, progress:function(){return totalSeiso+' / 500';}},
+        {key:'seiso_1000', name:'节操大户', desc:'累计获得节操 1000', rewardCoins:300, rewardMedal:'medalLetter30d', rewardMedalLabel:'30天字母勋章 x1', ok:function(){return totalSeiso>=1000;}, progress:function(){return totalSeiso+' / 1000';}},
+        {key:'seiso_2000', name:'节操富翁', desc:'累计获得节操 2000', rewardCoins:500, rewardMedal:'medalTentacle30d', rewardMedalLabel:'30天触手勋章 x1', ok:function(){return totalSeiso>=2000;}, progress:function(){return totalSeiso+' / 2000';}},
+        {key:'seiso_5000', name:'节操传说', desc:'累计获得节操 5000', rewardCoins:800, rewardMedal:'medalTentacle30d', rewardMedalLabel:'30天触手勋章 x1', ok:function(){return totalSeiso>=5000;}, progress:function(){return totalSeiso+' / 5000';}},
+        {key:'feather_100', name:'羽毛入门', desc:'累计获得羽毛 100', rewardCoins:100, ok:function(){return totalFeather>=100;}, progress:function(){return totalFeather+' / 100';}},
+        {key:'feather_300', name:'羽毛小富', desc:'累计获得羽毛 300', rewardCoins:150, ok:function(){return totalFeather>=300;}, progress:function(){return totalFeather+' / 300';}},
         {key:'feather_500', name:'羽毛收藏家', desc:'累计获得羽毛 500', rewardCoins:200, ok:function(){return totalFeather>=500;}, progress:function(){return totalFeather+' / 500';}},
+        {key:'feather_1000', name:'羽毛大户', desc:'累计获得羽毛 1000', rewardCoins:300, rewardMedal:'medalLetter30d', rewardMedalLabel:'30天字母勋章 x1', ok:function(){return totalFeather>=1000;}, progress:function(){return totalFeather+' / 1000';}},
+        {key:'feather_2000', name:'羽毛传说', desc:'累计获得羽毛 2000', rewardCoins:500, rewardMedal:'medalTentacle30d', rewardMedalLabel:'30天触手勋章 x1', ok:function(){return totalFeather>=2000;}, progress:function(){return totalFeather+' / 2000';}},
         {key:'medal_5', name:'勋章收藏家', desc:'获得任意勋章/牌组 5 次（含历史统计）', rewardCoins:400, rewardMedal:'medalLetter30d', rewardMedalLabel:'30天字母勋章 x1', ok:function(){return ((rt.medalCurrent30d||0)+(rt.medalTentacle30d||0)+(rt.medalLetter30d||0)+(rt.badgeCurrentLocal||0)+(rt.badgeLegacyLocal||0)+(rt.medalHomecomingPermanent||0))>=5;}, progress:function(){return ((rt.medalCurrent30d||0)+(rt.medalTentacle30d||0)+(rt.medalLetter30d||0)+(rt.badgeCurrentLocal||0)+(rt.badgeLegacyLocal||0)+(rt.medalHomecomingPermanent||0))+' / 5';}},
         {key:'medal_20', name:'勋章大师', desc:'获得任意勋章/牌组 20 次（含历史统计）', rewardCoins:800, rewardMedal:'medalTentacle30d', rewardMedalLabel:'30天触手勋章 x1', ok:function(){return ((rt.medalCurrent30d||0)+(rt.medalTentacle30d||0)+(rt.medalLetter30d||0)+(rt.badgeCurrentLocal||0)+(rt.badgeLegacyLocal||0)+(rt.medalHomecomingPermanent||0))>=20;}, progress:function(){return ((rt.medalCurrent30d||0)+(rt.medalTentacle30d||0)+(rt.medalLetter30d||0)+(rt.badgeCurrentLocal||0)+(rt.badgeLegacyLocal||0)+(rt.medalHomecomingPermanent||0))+' / 20';}}
       ]);
@@ -2041,10 +2083,19 @@
       spin_50:{coins:400, medal:'medalLetter30d', medalLabel:'30天字母勋章', ok:function(){ return (MG.stats.spins||0)>=50; }},
       spin_200:{coins:800, medal:'medalTentacle30d', medalLabel:'30天触手勋章', ok:function(){ return (MG.stats.spins||0)>=200; }},
       sign_7:{coins:200, ok:function(){ return (MG.signStreak||0)>=7 || (MG.stats.signs||0)>=7; }},
+      sign_14:{coins:350, ok:function(){ return (MG.signStreak||0)>=14 || (MG.stats.signs||0)>=14; }},
       sign_30:{coins:500, medal:'medalLetter30d', medalLabel:'30天字母勋章', ok:function(){ return (MG.stats.signs||0)>=30; }},
-      sign_100:{coins:1000, medal:'medalTentacle30d', medalLabel:'30天触手勋章', ok:function(){ return (MG.stats.signs||0)>=100; }},
+      seiso_100:{coins:100, ok:function(){ return ((window.G&&G.rewards&&G.rewards.seiso)||0)>=100; }},
+      seiso_300:{coins:150, ok:function(){ return ((window.G&&G.rewards&&G.rewards.seiso)||0)>=300; }},
       seiso_500:{coins:200, ok:function(){ return ((window.G&&G.rewards&&G.rewards.seiso)||0)>=500; }},
+      seiso_1000:{coins:300, medal:'medalLetter30d', medalLabel:'30天字母勋章', ok:function(){ return ((window.G&&G.rewards&&G.rewards.seiso)||0)>=1000; }},
+      seiso_2000:{coins:500, medal:'medalTentacle30d', medalLabel:'30天触手勋章', ok:function(){ return ((window.G&&G.rewards&&G.rewards.seiso)||0)>=2000; }},
+      seiso_5000:{coins:800, medal:'medalTentacle30d', medalLabel:'30天触手勋章', ok:function(){ return ((window.G&&G.rewards&&G.rewards.seiso)||0)>=5000; }},
+      feather_100:{coins:100, ok:function(){ return ((window.G&&G.rewards&&G.rewards.feather)||0)>=100; }},
+      feather_300:{coins:150, ok:function(){ return ((window.G&&G.rewards&&G.rewards.feather)||0)>=300; }},
       feather_500:{coins:200, ok:function(){ return ((window.G&&G.rewards&&G.rewards.feather)||0)>=500; }},
+      feather_1000:{coins:300, medal:'medalLetter30d', medalLabel:'30天字母勋章', ok:function(){ return ((window.G&&G.rewards&&G.rewards.feather)||0)>=1000; }},
+      feather_2000:{coins:500, medal:'medalTentacle30d', medalLabel:'30天触手勋章', ok:function(){ return ((window.G&&G.rewards&&G.rewards.feather)||0)>=2000; }},
       medal_5:{coins:400, medal:'medalLetter30d', medalLabel:'30天字母勋章', ok:function(){ var rt=getRewardTotals(); return ((rt.medalCurrent30d||0)+(rt.medalTentacle30d||0)+(rt.medalLetter30d||0)+(rt.badgeCurrentLocal||0)+(rt.badgeLegacyLocal||0)+(rt.medalHomecomingPermanent||0))>=5; }},
       medal_20:{coins:800, medal:'medalTentacle30d', medalLabel:'30天触手勋章', ok:function(){ var rt=getRewardTotals(); return ((rt.medalCurrent30d||0)+(rt.medalTentacle30d||0)+(rt.medalLetter30d||0)+(rt.badgeCurrentLocal||0)+(rt.badgeLegacyLocal||0)+(rt.medalHomecomingPermanent||0))>=20; }}
     };
@@ -2206,5 +2257,5 @@
   };
   window.MG = MG;
 
-  console.log('MG v3.9 loaded');
+  console.log('MG v3.11 loaded');
 })();
