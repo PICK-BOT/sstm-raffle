@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>大富翁走格子 v3.13 - SSTM</title>
+<title>大富翁走格子 v3.14 - SSTM</title>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -441,7 +441,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 <!-- ===== SCREEN 1: ID ===== -->
 <div id="screen-id" class="screen active">
   <div class="glass-card">
-    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.13</span></h2>
+    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.14</span></h2>
     <p>输入论坛 ID 与 UID 开始游戏</p>
     <input id="inp-id" class="inp" type="text" placeholder="论坛 ID" maxlength="50"
       onkeydown="if(event.key==='Enter')s1Confirm()">
@@ -491,7 +491,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 
 <!-- ===== SCREEN 3: MAIN ===== -->
 <div id="screen-main" class="screen">
-  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.13</span></h1>
+  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.14</span></h1>
 
   <div id="player-bar">
     <div id="p-avatar"></div>
@@ -774,7 +774,7 @@ function saveBoardV3ToGAS_(){
       if(window.MG){ mgCoins=parseInt(MG.coins,10)||0; mgBank=parseInt(MG.bank,10)||0; mgNet = (typeof MG.netWorth==='function')?MG.netWorth():(mgCoins+mgBank); }
     }catch(e){}
     var mgState=null; try{ if(window.__getMGPortableData) mgState=window.__getMGPortableData(); }catch(e){}
-      var extra=JSON.stringify({forumRemainder:G.forumRemainder,manualEarnedSnap:G.manualEarnedSnap,forumCreditedByDay:G.forumCreditedByDay,dice:G.dice,backpack:G.backpack||[],rewards:G.rewards||{},pos:G.pos||0,frozen:G.frozen||0,rollCount:G.rollCount||0,moveCount:G.moveCount||0,rewardTotals:mgTotals,coins:mgCoins,bank:mgBank,netWorth:mgNet,mg:mgState});
+      var extra=JSON.stringify({forumRemainder:G.forumRemainder,manualEarnedSnap:G.manualEarnedSnap,forumCreditedByDay:G.forumCreditedByDay,dice:G.dice,backpack:G.backpack||[],rewards:G.rewards||{},pos:G.pos||0,frozen:G.frozen||0,frozenAt:G.frozenAt||0,frozenForumBaseline:G.frozenForumBaseline||null,rollCount:G.rollCount||0,moveCount:G.moveCount||0,rewardTotals:mgTotals,coins:mgCoins,bank:mgBank,netWorth:mgNet,mg:mgState});
     var qs='sheet=大富翁玩家进度&save=1&id='+encodeURIComponent(G.userId)
       +'&forum_uid='+encodeURIComponent(G.forumUid||'')
       +'&lap='+(G.lap||0)+'&pos='+(G.pos||0)
@@ -1716,6 +1716,7 @@ function applyCell(cell,dice,raw,result){
   } else if(cell.type==='冻结'){
     setSp('char-sprite','frozen'); setSp('p-avatar','frozen'); setSp('center-char','frozen');
     G.frozen=cell.freeze||1;
+    if(!G.frozenAt) G.frozenAt=Date.now();
     updateBar();
     regA('ok',()=>{ closeOv(); endTurn(); });
     showOv({cls:'freeze',icon:'❄️',type:'冻结格',dice:diceStr,
@@ -1875,7 +1876,7 @@ function showFateCard(card,diceStr){
       if(Date.now()<_taskUnlockAt){ setMsg('任务完成了吗？请确认后再按'); return; }
       closeOv(); endTurn(); setMsg('任务完成！继续游戏');
     });
-    regA('later',()=>{ closeOv(); G.frozen=99; updateBar();
+    regA('later',()=>{ closeOv(); G.frozen=99; if(!G.frozenAt) G.frozenAt=Date.now(); try{ if(typeof window.ensureFrozenMeta_==='function') window.ensureFrozenMeta_(); }catch(e){} updateBar();
       endTurn(); setMsg('任务待完成，完成后点「投骰」→「任务已完成」'); });
     showOv({cls:'fate',icon:'🎴',type:'🎴 命运卡',dice:diceStr,
       name:card.name,desc:card.desc,
@@ -1893,7 +1894,7 @@ function showFateCard(card,diceStr){
 function applyFate(card){
   var t=card && card.type, v=card ? card.value : undefined;
   G._cardLandingTriggered = false;
-  if(t==='freeze'){ var fv=Math.max(1,parseInt(v,10)||1); G.frozen=fv; updateBar(); setSp('char-sprite','frozen'); endTurn(); setMsg('冻结 '+fv+' 回合');
+  if(t==='freeze'){ var fv=Math.max(1,parseInt(v,10)||1); G.frozen=fv; if(!G.frozenAt) G.frozenAt=Date.now(); try{ if(typeof window.ensureFrozenMeta_==='function') window.ensureFrozenMeta_(); }catch(e){} updateBar(); setSp('char-sprite','frozen'); endTurn(); setMsg('冻结 '+fv+' 回合');
   } else if(t==='next_reward'){ jumpTo(nextRewardCell(),'命运卡前往奖励格');
   } else if(t==='goto_double'){ G.doubleNext=true; jumpTo(0,'命运卡回到起点');
   } else if(t==='double_next'){ G.doubleNext=true; endTurn(); setMsg('下次投骰点数翻倍！');
@@ -1936,7 +1937,7 @@ function showFreezeOv(){
     if(remaining>0){ b1.disabled=true; setTimeout(()=>{ b1.disabled=false; },remaining); }
     b1.onclick=()=>{
       if(Date.now()<_taskUnlockAt){ setMsg('任务完成了吗？请确认后再按'); return; }
-      G.frozen=0; closeOv(); updateBar();
+      G.frozen=0; G.frozenAt=0; G.frozenForumBaseline=null; closeOv(); updateBar();
       setSp('p-avatar','happy');
       G.pending=false; updateDiceUI(); setMsg('任务完成！继续游戏'); };
     btnsEl.appendChild(b1);
@@ -1956,7 +1957,7 @@ function showFreezeOv(){
     rb.className='fbtn'; rb.textContent='消耗 5 回复解冻';
     rb.disabled=remR<5;
     rb.onclick=()=>{
-      G.forumRemainder.replies=remR-5; G.frozen=Math.max(0,G.frozen-1);
+      G.forumRemainder.replies=remR-5; G.frozen=Math.max(0,G.frozen-1); if(G.frozen===0){ G.frozenAt=0; G.frozenForumBaseline=null; }
       if(typeof updateForumRemainderUI_==='function') updateForumRemainderUI_();
       closeOv(); updateBar(); G.pending=false; updateDiceUI();
       setMsg('消耗 5 回复解冻，剩余冻结 '+G.frozen+' 回'); };
@@ -1965,7 +1966,7 @@ function showFreezeOv(){
     cb.className='fbtn'; cb.textContent='消耗 1 被引用解冻';
     cb.disabled=remC<1;
     cb.onclick=()=>{
-      G.forumRemainder.citations=remC-1; G.frozen=Math.max(0,G.frozen-1);
+      G.forumRemainder.citations=remC-1; G.frozen=Math.max(0,G.frozen-1); if(G.frozen===0){ G.frozenAt=0; G.frozenForumBaseline=null; }
       if(typeof updateForumRemainderUI_==='function') updateForumRemainderUI_();
       closeOv(); updateBar(); G.pending=false; updateDiceUI();
       setMsg('消耗 1 被引用解冻，剩余冻结 '+G.frozen+' 回'); };
@@ -1979,6 +1980,7 @@ function unfreezeWith(t){
   if(G.dice[t]<CONFIG.unfreeze_per_turn) return;
   G.dice[t]-=CONFIG.unfreeze_per_turn;
   G.frozen=Math.max(0,G.frozen-1);
+  if(G.frozen===0){ G.frozenAt=0; G.frozenForumBaseline=null; }
   closeOv(); updateBar(); updateDiceUI();
   if(G.frozen===0){ setSp('char-sprite','idle'); setSp('p-avatar','idle'); setSp('center-char','idle'); }
   G.pending=false;

@@ -9,11 +9,11 @@
  * v3.10：成就名稱移除(高難度)備註；簽到成就最高30天；節操/羽毛增加多階段成就
  * v3.11：簽到成就追加14天
  * v3.12：追加5種成就系列（探索/存款/持幣/骰子收藏/綜合），獎勵含各面骰子、保暖符、平安符
- * v3.13：追加命運/機會/獎勵格觸發次數成就（各3階段）
+ * v3.14：追加命運/機會/獎勵格觸發次數成就（各3階段）
  */
 (function(){
   'use strict';
-  var BG_V3_VERSION = 'v3.13';
+  var BG_V3_VERSION = 'v3.14';
   var BG_ACTIVITY_SHEET = '大富翁返乡活跃度';
   var BG_LOGIN_UID_KEY = 'boardGameLoginUid_v1';
   var BG_LOGIN_ID_UID_MAP = 'boardGameIdUidMap_v1';
@@ -456,7 +456,7 @@
         lap: G.lap, forumRemainder: G.forumRemainder,
         manualEarnedSnap: G.manualEarnedSnap, forumCreditedByDay: G.forumCreditedByDay, medals: G.medals,
         forumUid: G.forumUid, unlocked: G._v3Unlocked,
-        frozen: G.frozen||0, pos: G.pos||0, dice: G.dice||{}, backpack: G.backpack||[],
+        frozen: G.frozen||0, frozenAt: G.frozenAt||0, frozenForumBaseline: G.frozenForumBaseline||null, pos: G.pos||0, dice: G.dice||{}, backpack: G.backpack||[],
         rewards: G.rewards||{seiso:0,feather:0}, rollCount: G.rollCount||0, moveCount: G.moveCount||0,
         pending: !!G.pending, autoRoll: !!G.autoRoll, effectSkip: !!G.effectSkip, autoUseItems: !!G.autoUseItems,
         diceMult: G.diceMult||1
@@ -476,6 +476,8 @@
       if(o.forumUid) G.forumUid = o.forumUid;
       if(o.unlocked) G._v3Unlocked = Object.assign(G._v3Unlocked, o.unlocked);
       if(o.frozen != null) G.frozen = Math.max(0, parseInt(o.frozen,10)||0);
+      if(o.frozenAt != null) G.frozenAt = parseInt(o.frozenAt,10)||0;
+      if(o.frozenForumBaseline && typeof o.frozenForumBaseline === 'object') G.frozenForumBaseline = o.frozenForumBaseline;
       if(o.pos != null && !isNaN(parseInt(o.pos,10))) G.pos = Math.max(0, Math.min((typeof BOARD!=='undefined'?BOARD.length-1:27), parseInt(o.pos,10)||0));
       if(o.dice && typeof o.dice === 'object') G.dice = Object.assign({}, G.dice, o.dice);
       if(Array.isArray(o.backpack)) G.backpack = o.backpack;
@@ -730,15 +732,120 @@
   window.fffConfirmPartial_ = function(){ window._fffRedeemChoice = 'partial'; fffConfirm(); };
 
   // ── 冻结 ──
+  function ensureFrozenMeta_(){
+    var justFrozen = false;
+    if(G.frozen > 0 && !G.frozenAt){ G.frozenAt = Date.now(); justFrozen = true; }
+    if(G.frozen > 0 && (!G.frozenForumBaseline || typeof G.frozenForumBaseline !== 'object')){
+      G.frozenForumBaseline = { baselineR:null, baselineC:null, creditedR:0, creditedC:0, fromDate:'', lastFetchAt:0, baselineReady:false };
+      justFrozen = true;
+    }
+    if(G.frozen === 0){ G.frozenAt = 0; G.frozenForumBaseline = null; }
+    // 凍結開始時自動抓一次基準，避免把凍結前已產生的回覆/被引用算成解凍進度
+    if(justFrozen && G.frozen > 0 && G.frozenForumBaseline && !G.frozenForumBaseline.baselineReady && !G.frozenForumBaseline._capturing){
+      G.frozenForumBaseline._capturing = true;
+      captureFreezeForumBaseline_(true).finally(function(){ try{ if(G.frozenForumBaseline) G.frozenForumBaseline._capturing=false; }catch(e){} });
+    }
+  }
+  async function captureFreezeForumBaseline_(silent){
+    try{
+      ensureFrozenMeta_();
+      if(!(G.frozen > 0)) return {ok:false, reason:'not_frozen'};
+      var uid = String(G.forumUid || (function(){ try{return localStorage.getItem('boardGameLoginUid_v1')||'';}catch(e){return '';} })() || '').trim();
+      if(!/^\d+$/.test(uid)) return {ok:false, reason:'no_uid'};
+      var startDate = (function(){ var d=new Date(G.frozenAt || Date.now()); var p=n=>String(n).padStart(2,'0'); return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()); })();
+      var endDate = (function(){ var d=new Date(); var p=n=>String(n).padStart(2,'0'); return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()); })();
+      var slug = await fffGetUsername(uid);
+      var raw = await fffScrape(uid, slug, startDate, endDate);
+      G.frozenForumBaseline = G.frozenForumBaseline || { baselineR:null, baselineC:null, creditedR:0, creditedC:0, fromDate:startDate, lastFetchAt:0, baselineReady:false };
+      // 只在尚未建立基準時記錄，避免覆蓋
+      if(G.frozenForumBaseline.baselineR == null) G.frozenForumBaseline.baselineR = parseInt(raw.replies,10)||0;
+      if(G.frozenForumBaseline.baselineC == null) G.frozenForumBaseline.baselineC = parseInt(raw.citations,10)||0;
+      G.frozenForumBaseline.fromDate = startDate;
+      G.frozenForumBaseline.baselineReady = true;
+      G.frozenForumBaseline.baselineAt = Date.now();
+      try{ if(typeof saveV3State_==='function') saveV3State_(); }catch(e){}
+      return {ok:true, baselineR:G.frozenForumBaseline.baselineR, baselineC:G.frozenForumBaseline.baselineC};
+    }catch(e){
+      return {ok:false, reason:String((e&&e.message)||e)};
+    }
+  }
   function afterUnfreeze_(msg){
     closeOv(); updateBar(); G.pending = false; updateDiceUI();
+    if(G.frozen === 0){ G.frozenAt = 0; G.frozenForumBaseline = null; }
+    try{ if(typeof saveV3State_==='function') saveV3State_(); }catch(e){}
+    try{ if(typeof saveBoardV3ToGAS_==='function') saveBoardV3ToGAS_(); }catch(e){}
     setMsg(msg);
     if(G.frozen === 0){
       setSp('char-sprite', 'idle'); setSp('p-avatar', 'idle'); setSp('center-char', 'idle');
       if(G.autoRoll) setTimeout(function(){ doRollV3_(); }, 400);
     }
   }
+  async function fetchForumForUnfreeze_(){
+    try{
+      ensureFrozenMeta_();
+      var uid = String(G.forumUid || (function(){ try{return localStorage.getItem('boardGameLoginUid_v1')||'';}catch(e){return '';} })() || '').trim();
+      if(!/^\d+$/.test(uid)){
+        if(typeof window.showV3Alert_==='function') await window.showV3Alert_('❄️ 解冻抓取', '请先用论坛 UID 登入，才能抓取论坛回复/被引用记录。');
+        return;
+      }
+      var startDate = (function(){
+        var d = new Date(G.frozenAt || Date.now());
+        var p=n=>String(n).padStart(2,'0');
+        return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate());
+      })();
+      var endDate = (function(){ var d=new Date(); var p=n=>String(n).padStart(2,'0'); return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()); })();
+      if(typeof window.showV3Alert_==='function') window.showV3Alert_('📡 正在抓取论坛记录', '正在抓取回复/被引用记录，请稍候片刻…<br><span style="opacity:.75;font-size:12px">统计起点：冻结时间（'+startDate+' 起）</span>');
+      var slug = await fffGetUsername(uid);
+      var raw = await fffScrape(uid, slug, startDate, endDate);
+      var totalR = parseInt(raw.replies,10)||0;
+      var totalC = parseInt(raw.citations,10)||0;
+      G.frozenForumBaseline = G.frozenForumBaseline || { baselineR:null, baselineC:null, creditedR:0, creditedC:0, fromDate:startDate, lastFetchAt:0, baselineReady:false };
+
+      // 若尚未有凍結基準：先把「目前抓到的總數」記為基準，不把凍結前就有的回覆/被引用算進來。
+      if(!G.frozenForumBaseline.baselineReady || G.frozenForumBaseline.baselineR == null || G.frozenForumBaseline.baselineC == null){
+        G.frozenForumBaseline.baselineR = totalR;
+        G.frozenForumBaseline.baselineC = totalC;
+        G.frozenForumBaseline.creditedR = 0;
+        G.frozenForumBaseline.creditedC = 0;
+        G.frozenForumBaseline.fromDate = startDate;
+        G.frozenForumBaseline.lastFetchAt = Date.now();
+        G.frozenForumBaseline.baselineReady = true;
+        try{ if(typeof saveV3State_==='function') saveV3State_(); }catch(e){}
+        try{ if(typeof window.closeV3Alert_==='function') window.closeV3Alert_(); }catch(e){}
+        if(typeof window.showV3Alert_==='function') await window.showV3Alert_('📡 已记录冻结基准', '已记录冻结基准（当前回复 <b>'+totalR+'</b> / 被引用 <b>'+totalC+'</b>）。<br>之后在论坛产生的新回复/被引用，再按一次「抓取论坛记录（解冻用）」才会计入解冻。');
+        try{ showFreezeOv(); }catch(e){}
+        return;
+      }
+
+      var baseR = parseInt(G.frozenForumBaseline.baselineR,10)||0;
+      var baseC = parseInt(G.frozenForumBaseline.baselineC,10)||0;
+      var creditedR = parseInt(G.frozenForumBaseline.creditedR,10)||0;
+      var creditedC = parseInt(G.frozenForumBaseline.creditedC,10)||0;
+      var availR = Math.max(0, totalR - baseR);
+      var availC = Math.max(0, totalC - baseC);
+      var addR = Math.max(0, availR - creditedR);
+      var addC = Math.max(0, availC - creditedC);
+      G.forumRemainder = G.forumRemainder || {replies:0,citations:0};
+      G.forumRemainder.replies = (parseInt(G.forumRemainder.replies,10)||0) + addR;
+      G.forumRemainder.citations = (parseInt(G.forumRemainder.citations,10)||0) + addC;
+      G.frozenForumBaseline.creditedR = availR;
+      G.frozenForumBaseline.creditedC = availC;
+      G.frozenForumBaseline.fromDate = startDate;
+      G.frozenForumBaseline.lastFetchAt = Date.now();
+      try{ if(typeof updateForumRemainderUI_==='function') updateForumRemainderUI_(); }catch(e){}
+      try{ if(typeof saveV3State_==='function') saveV3State_(); }catch(e){}
+      try{ if(typeof syncBackpack==='function') syncBackpack(); }catch(e){}
+      try{ if(typeof window.closeV3Alert_==='function') window.closeV3Alert_(); }catch(e){}
+      var msg = '抓取完成（'+startDate+' ~ '+endDate+'）<br>冻结后新增：回复 <b>'+availR+'</b> / 被引用 <b>'+availC+'</b><br>本次新计入：回复 <b>'+addR+'</b> / 被引用 <b>'+addC+'</b><br>当前可用：回复 <b>'+(G.forumRemainder.replies||0)+'</b> / 被引用 <b>'+(G.forumRemainder.citations||0)+'</b>';
+      if(typeof window.showV3Alert_==='function') await window.showV3Alert_('📡 抓取完成', msg + '<br><span style="opacity:.75;font-size:12px">可点击「消耗 5 回复解冻」或「消耗 1 被引用解冻」</span>');
+      try{ showFreezeOv(); }catch(e){}
+    }catch(err){
+      try{ if(typeof window.closeV3Alert_==='function') window.closeV3Alert_(); }catch(e){}
+      if(typeof window.showV3Alert_==='function') await window.showV3Alert_('📡 抓取失败', '读取论坛记录失败：' + ((err&&err.message)||err));
+    }
+  }
   showFreezeOv = function(){
+    ensureFrozenMeta_();
     if(G.autoRoll && G.effectSkip && G.frozen < 99 && tryAutoUnfreeze_()){
       G.pending = false; updateDiceUI(); updateBar();
       if(G.autoRoll) setTimeout(function(){ doRollV3_(); }, 400);
@@ -824,6 +931,10 @@
         afterUnfreeze_('消耗 d' + diceType + ' ×' + CONFIG.unfreeze_per_turn + ' 解冻，剩余冻结 ' + G.frozen + ' 回');
       };
       wrap.appendChild(db);
+      var fbFetch = document.createElement('button');
+      fbFetch.className = 'fbtn'; fbFetch.textContent = '📡 抓取论坛记录（解冻用）';
+      fbFetch.onclick = function(){ fetchForumForUnfreeze_(); };
+      wrap.appendChild(fbFetch);
       // 极端情况下（0 骰子、0 道具、0 回复）也必须有出口，避免永久卡死。
       if(warmthN <= 0 && remR < 5 && remC < 1 && !diceType){
         var sb = document.createElement('button');
@@ -839,6 +950,7 @@
     document.getElementById('overlay').style.display = 'flex';
   };
   window.showFreezeOv = showFreezeOv;
+  window.ensureFrozenMeta_ = ensureFrozenMeta_;
 
   // ── 圈数：doRoll 路径 ──
   var _origDoRoll = doRoll;
@@ -1288,6 +1400,8 @@
       // 只在本地沒有明確位置/進度時，或雲端有更新位置時補回
       if(ex.pos != null && !isNaN(parseInt(ex.pos,10))) G.pos = Math.max(0, Math.min((typeof BOARD!=='undefined'?BOARD.length-1:27), parseInt(ex.pos,10)||0));
       if(ex.frozen != null) G.frozen = Math.max(0, parseInt(ex.frozen,10)||0);
+      if(ex.frozenAt != null) G.frozenAt = parseInt(ex.frozenAt,10)||0;
+      if(ex.frozenForumBaseline && typeof ex.frozenForumBaseline==='object') G.frozenForumBaseline = ex.frozenForumBaseline;
       if(ex.dice && typeof ex.dice==='object') G.dice = Object.assign({}, G.dice, ex.dice);
       if(Array.isArray(ex.backpack) && ex.backpack.length) G.backpack = ex.backpack;
       if(ex.rewards && typeof ex.rewards==='object') G.rewards = Object.assign({seiso:0,feather:0}, ex.rewards);
@@ -2001,16 +2115,21 @@
       if(!uid){ if(typeof setMsg === 'function') setMsg('请先用论坛 UID 登入'); return; }
       MG._spinning = true;
       if(typeof setMsg === 'function') setMsg('正在检查新手保护区回复次数…');
+      try{ if(typeof window.showV3Alert_ === 'function'){ window.showV3Alert_('🎡 正在读取回复', '正在读取新手保护区回复记录，请稍候片刻…<br><span style="opacity:.75;font-size:12px">确认通过后会自动旋转</span>'); } }catch(e){}
       try{
         var cnt = await countTodayNewbieReplies_(uid);
+        try{ if(typeof window.closeV3Alert_ === 'function') window.closeV3Alert_(); }catch(e){}
         if(cnt < 5){
           MG._spinning = false;
           if(typeof setMsg === 'function') setMsg('请完成五次回复(新手保护区)才有免费转一次的机会（今日 '+cnt+' / 5）');
+          try{ if(typeof window.showV3Alert_ === 'function') window.showV3Alert_('🎡 免费旋转未达条件', '请完成五次回复（新手保护区）才有免费转一次的机会。<br>今日进度：<b>'+cnt+' / 5</b>'); }catch(e){}
           return;
         }
       }catch(e){
+        try{ if(typeof window.closeV3Alert_ === 'function') window.closeV3Alert_(); }catch(e){}
         MG._spinning = false;
         if(typeof setMsg === 'function') setMsg('无法读取论坛回复，请稍后再试');
+        try{ if(typeof window.showV3Alert_ === 'function') window.showV3Alert_('🎡 读取失败', '无法读取论坛回复，请稍后再试。'); }catch(e){}
         return;
       }
       MG._spinning = false;
@@ -2400,5 +2519,5 @@
   window.__mergeMGPortableData = mergeMGPortableData_;
   window.MG = MG;
 
-  console.log('MG v3.13 loaded');
+  console.log('MG v3.14 loaded');
 })();
