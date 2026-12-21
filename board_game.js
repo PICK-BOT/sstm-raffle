@@ -8,10 +8,12 @@
  * v3.9：修正機會/命運格 NaN 顯示；凍結/任務狀態持久化防 F5/重登規避；登入記住但不自動登入，新增登出
  * v3.10：成就名稱移除(高難度)備註；簽到成就最高30天；節操/羽毛增加多階段成就
  * v3.11：簽到成就追加14天
+ * v3.12：追加5種成就系列（探索/存款/持幣/骰子收藏/綜合），獎勵含各面骰子、保暖符、平安符
+ * v3.13：追加命運/機會/獎勵格觸發次數成就（各3階段）
  */
 (function(){
   'use strict';
-  var BG_V3_VERSION = 'v3.11';
+  var BG_V3_VERSION = 'v3.13';
   var BG_ACTIVITY_SHEET = '大富翁返乡活跃度';
   var BG_LOGIN_UID_KEY = 'boardGameLoginUid_v1';
   var BG_LOGIN_ID_UID_MAP = 'boardGameIdUidMap_v1';
@@ -1294,6 +1296,8 @@
       if(ex.rollCount!=null) G.rollCount = parseInt(ex.rollCount,10)||0;
       if(ex.moveCount!=null) G.moveCount = parseInt(ex.moveCount,10)||0;
       if(r.lap!=null) G.lap = Math.max(G.lap||0, parseInt(r.lap,10)||0);
+      // 還原雲端 MG（成就領取/統計/金幣銀行等）—取較大值合併，避免覆蓋本地較新進度
+      try{ if(ex.mg && typeof window.__mergeMGPortableData==='function') window.__mergeMGPortableData(ex.mg); }catch(e){}
       try{ if(typeof savePos==='function') savePos(G.userId, G.pos||0); }catch(e){}
       try{ if(typeof saveV3State_==='function') saveV3State_(); }catch(e){}
       try{ if(typeof charMove==='function') charMove(G.pos||0,true); if(typeof hlCell==='function') hlCell(G.pos||0); }catch(e){}
@@ -1438,7 +1442,7 @@
       MG.lastSign = ''; MG.lastSpin = ''; MG.signStreak = 0;
       MG.tasks = {date:'',rolls:0,laps:0,spins:0,claimed:{}};
       MG.achClaimed = {};
-      MG.stats = {rolls:0,laps:0,spins:0,coinsEarned:0};
+      MG.stats = {rolls:0,laps:0,spins:0,coinsEarned:0,chanceHits:0,fateHits:0,rewardHits:0};
       MG.lastLap = G.lap || 0;
       MG.rewardTotals = Object.assign({}, EMPTY_REWARD_TOTALS);
       MG.lastWheelResult = '';
@@ -1456,7 +1460,7 @@
       MG.tasks = o.tasks || {date:'',rolls:0,laps:0,spins:0,claimed:{}};
       if(!MG.tasks.claimed) MG.tasks.claimed = {};
       MG.achClaimed = o.achClaimed || {};
-      MG.stats = Object.assign({rolls:0,laps:0,spins:0,coinsEarned:0}, o.stats || {});
+      MG.stats = Object.assign({rolls:0,laps:0,spins:0,coinsEarned:0,chanceHits:0,fateHits:0,rewardHits:0}, o.stats || {});
       MG.lastLap = (typeof o.lastLap === 'number') ? o.lastLap : (G.lap || 0);
       MG.rewardTotals = Object.assign({}, EMPTY_REWARD_TOTALS, (o.rewardTotals && typeof o.rewardTotals === 'object') ? o.rewardTotals : {});
       MG.lastWheelResult = o.lastWheelResult || '';
@@ -1630,8 +1634,12 @@
           items.forEach(function(it){
             var claimed = !!MG.achClaimed[it.key];
             var ok = !!it.ok();
-            var rewardText = (it.rewardCoins?('领取 '+fmt(it.rewardCoins)+' 金币'):'领取奖励');
-            if(it.rewardMedal) rewardText += (it.rewardCoins?' + ':'领取 ') + it.rewardMedalLabel;
+            var parts = [];
+            if(it.rewardCoins) parts.push(fmt(it.rewardCoins)+' 金币');
+            if(it.rewardMedal) parts.push(it.rewardMedalLabel);
+            if(it.rewardDice) parts.push('d'+it.rewardDice.t+' x'+it.rewardDice.n);
+            if(it.rewardItem) parts.push(it.rewardItem.label + ' x' + (it.rewardItem.n||1));
+            var rewardText = parts.length ? ('领取 ' + parts.join(' + ')) : '领取奖励';
             h += '<div style="padding:8px 0;border-top:1px solid rgba(255,255,255,.08)">';
             h += '<div class="mg-row"><span>' + it.name + '</span><span style="opacity:.85">' + it.progress() + '</span></div>';
             h += '<div class="mg-muted" style="margin:4px 0 6px">' + it.desc + '</div>';
@@ -1692,6 +1700,49 @@
         {key:'feather_2000', name:'羽毛传说', desc:'累计获得羽毛 2000', rewardCoins:500, rewardMedal:'medalTentacle30d', rewardMedalLabel:'30天触手勋章 x1', ok:function(){return totalFeather>=2000;}, progress:function(){return totalFeather+' / 2000';}},
         {key:'medal_5', name:'勋章收藏家', desc:'获得任意勋章/牌组 5 次（含历史统计）', rewardCoins:400, rewardMedal:'medalLetter30d', rewardMedalLabel:'30天字母勋章 x1', ok:function(){return ((rt.medalCurrent30d||0)+(rt.medalTentacle30d||0)+(rt.medalLetter30d||0)+(rt.badgeCurrentLocal||0)+(rt.badgeLegacyLocal||0)+(rt.medalHomecomingPermanent||0))>=5;}, progress:function(){return ((rt.medalCurrent30d||0)+(rt.medalTentacle30d||0)+(rt.medalLetter30d||0)+(rt.badgeCurrentLocal||0)+(rt.badgeLegacyLocal||0)+(rt.medalHomecomingPermanent||0))+' / 5';}},
         {key:'medal_20', name:'勋章大师', desc:'获得任意勋章/牌组 20 次（含历史统计）', rewardCoins:800, rewardMedal:'medalTentacle30d', rewardMedalLabel:'30天触手勋章 x1', ok:function(){return ((rt.medalCurrent30d||0)+(rt.medalTentacle30d||0)+(rt.medalLetter30d||0)+(rt.badgeCurrentLocal||0)+(rt.badgeLegacyLocal||0)+(rt.medalHomecomingPermanent||0))>=20;}, progress:function(){return ((rt.medalCurrent30d||0)+(rt.medalTentacle30d||0)+(rt.medalLetter30d||0)+(rt.badgeCurrentLocal||0)+(rt.badgeLegacyLocal||0)+(rt.medalHomecomingPermanent||0))+' / 20';}}
+      ]);
+      var moveCount = (G.moveCount||0);
+      var bank = (MG.bank||0);
+      var cash = (MG.coins||0);
+      var diceTotal = ((G.dice&&G.dice[4])||0)+((G.dice&&G.dice[6])||0)+((G.dice&&G.dice[8])||0)+((G.dice&&G.dice[10])||0)+((G.dice&&G.dice[12])||0);
+      h3 += achCat('explore','🧭 探索成就',[
+        {key:'move_30', name:'小小脚印', desc:'累计移动 30 步', rewardDice:{t:4,n:2}, ok:function(){return moveCount>=30;}, progress:function(){return moveCount+' / 30 步';}},
+        {key:'move_100', name:'地图熟客', desc:'累计移动 100 步', rewardDice:{t:6,n:2}, ok:function(){return moveCount>=100;}, progress:function(){return moveCount+' / 100 步';}},
+        {key:'move_300', name:'长途旅者', desc:'累计移动 300 步', rewardDice:{t:8,n:2}, ok:function(){return moveCount>=300;}, progress:function(){return moveCount+' / 300 步';}}
+      ]);
+      h3 += achCat('bank','🏦 存款成就',[
+        {key:'bank_2000', name:'储蓄起步', desc:'银行存款达到 2,000', rewardItem:{type:'warmth',n:1,label:'保暖符'}, ok:function(){return bank>=2000;}, progress:function(){return fmt(bank)+' / 2,000';}},
+        {key:'bank_10000', name:'稳健理财', desc:'银行存款达到 10,000', rewardItem:{type:'peace',n:1,label:'平安符'}, ok:function(){return bank>=10000;}, progress:function(){return fmt(bank)+' / 10,000';}},
+        {key:'bank_30000', name:'金库主人', desc:'银行存款达到 30,000', rewardDice:{t:10,n:1}, rewardItem:{type:'warmth',n:1,label:'保暖符'}, ok:function(){return bank>=30000;}, progress:function(){return fmt(bank)+' / 30,000';}}
+      ]);
+      h3 += achCat('cash','🪙 持币成就',[
+        {key:'cash_2000', name:'钱包鼓鼓', desc:'当前钱包金币达到 2,000', rewardDice:{t:4,n:3}, ok:function(){return cash>=2000;}, progress:function(){return fmt(cash)+' / 2,000';}},
+        {key:'cash_8000', name:'手头宽裕', desc:'当前钱包金币达到 8,000', rewardDice:{t:6,n:3}, ok:function(){return cash>=8000;}, progress:function(){return fmt(cash)+' / 8,000';}},
+        {key:'cash_20000', name:'现金大亨', desc:'当前钱包金币达到 20,000', rewardDice:{t:12,n:1}, ok:function(){return cash>=20000;}, progress:function(){return fmt(cash)+' / 20,000';}}
+      ]);
+      h3 += achCat('dicebag','🎲 骰子收藏成就',[
+        {key:'dicebag_10', name:'骰子新手包', desc:'当前持有骰子总数达到 10', rewardItem:{type:'warmth',n:1,label:'保暖符'}, ok:function(){return diceTotal>=10;}, progress:function(){return diceTotal+' / 10';}},
+        {key:'dicebag_30', name:'骰子补给包', desc:'当前持有骰子总数达到 30', rewardItem:{type:'peace',n:1,label:'平安符'}, ok:function(){return diceTotal>=30;}, progress:function(){return diceTotal+' / 30';}},
+        {key:'dicebag_60', name:'骰子仓库', desc:'当前持有骰子总数达到 60', rewardDice:{t:10,n:2}, ok:function(){return diceTotal>=60;}, progress:function(){return diceTotal+' / 60';}}
+      ]);
+      h3 += achCat('combo','🌈 综合成就',[
+        {key:'combo_10', name:'初级冒险家', desc:'完成 10 圈 且 累计掷骰 50 次', rewardDice:{t:6,n:1}, ok:function(){return laps>=10 && rolls>=50;}, progress:function(){return laps+'圈/'+rolls+'掷';}},
+        {key:'combo_30', name:'资深冒险家', desc:'完成 30 圈 且 累计掷骰 150 次', rewardItem:{type:'peace',n:1,label:'平安符'}, rewardDice:{t:8,n:1}, ok:function(){return laps>=30 && rolls>=150;}, progress:function(){return laps+'圈/'+rolls+'掷';}},
+        {key:'combo_60', name:'传奇冒险家', desc:'完成 60 圈 且 累计掷骰 300 次', rewardDice:{t:12,n:2}, rewardItem:{type:'warmth',n:1,label:'保暖符'}, ok:function(){return laps>=60 && rolls>=300;}, progress:function(){return laps+'圈/'+rolls+'掷';}}
+      ]);
+      var chanceHits = (MG.stats.chanceHits||0);
+      var fateHits = (MG.stats.fateHits||0);
+      var rewardHits = (MG.stats.rewardHits||0);
+      h3 += achCat('cellhits','🎯 格子觸發成就',[
+        {key:'chance_10', name:'機會常客 I', desc:'累計觸發機會格 10 次', rewardDice:{t:4,n:2}, ok:function(){return chanceHits>=10;}, progress:function(){return chanceHits+' / 10 次';}},
+        {key:'chance_30', name:'機會常客 II', desc:'累計觸發機會格 30 次', rewardItem:{type:'warmth',n:1,label:'保暖符'}, ok:function(){return chanceHits>=30;}, progress:function(){return chanceHits+' / 30 次';}},
+        {key:'chance_60', name:'機會常客 III', desc:'累計觸發機會格 60 次', rewardDice:{t:10,n:1}, ok:function(){return chanceHits>=60;}, progress:function(){return chanceHits+' / 60 次';}},
+        {key:'fate_10', name:'命運體驗 I', desc:'累計觸發命運格 10 次', rewardDice:{t:6,n:2}, ok:function(){return fateHits>=10;}, progress:function(){return fateHits+' / 10 次';}},
+        {key:'fate_30', name:'命運體驗 II', desc:'累計觸發命運格 30 次', rewardItem:{type:'peace',n:1,label:'平安符'}, ok:function(){return fateHits>=30;}, progress:function(){return fateHits+' / 30 次';}},
+        {key:'fate_60', name:'命運體驗 III', desc:'累計觸發命運格 60 次', rewardDice:{t:12,n:1}, ok:function(){return fateHits>=60;}, progress:function(){return fateHits+' / 60 次';}},
+        {key:'reward_10', name:'獎勵獵人 I', desc:'累計觸發獎勵格 10 次', rewardDice:{t:8,n:2}, ok:function(){return rewardHits>=10;}, progress:function(){return rewardHits+' / 10 次';}},
+        {key:'reward_30', name:'獎勵獵人 II', desc:'累計觸發獎勵格 30 次', rewardItem:{type:'warmth',n:1,label:'保暖符'}, ok:function(){return rewardHits>=30;}, progress:function(){return rewardHits+' / 30 次';}},
+        {key:'reward_60', name:'獎勵獵人 III', desc:'累計觸發獎勵格 60 次', rewardItem:{type:'peace',n:1,label:'平安符'}, rewardDice:{t:6,n:1}, ok:function(){return rewardHits>=60;}, progress:function(){return rewardHits+' / 60 次';}}
       ]);
       return h3;
     }
@@ -2066,6 +2117,24 @@
       if(typeof addMedalLog_ === 'function') addMedalLog_(label + '（成就）', '🏅');
     }catch(e){}
   }
+  function grantAchItem_(type, n, label){
+    try{
+      G.backpack = G.backpack || [];
+      for(var i=0;i<(parseInt(n,10)||1);i++) G.backpack.push({type:type, name:label || type});
+      if(typeof updateBackpackBtn === 'function') updateBackpackBtn();
+      if(typeof renderBagPanel === 'function') renderBagPanel();
+      if(typeof syncBackpack === 'function') syncBackpack();
+    }catch(e){}
+  }
+  function grantAchDice_(t, n){
+    try{
+      G.dice = G.dice || {};
+      var face = parseInt(t,10)||6;
+      var cnt = parseInt(n,10)||1;
+      G.dice[face] = (G.dice[face]||0) + cnt;
+      if(typeof updateDiceUI === 'function') updateDiceUI();
+    }catch(e){}
+  }
   function claimAch(k){
     if(MG.achClaimed[k]) return;
     var defs = {
@@ -2097,13 +2166,45 @@
       feather_1000:{coins:300, medal:'medalLetter30d', medalLabel:'30天字母勋章', ok:function(){ return ((window.G&&G.rewards&&G.rewards.feather)||0)>=1000; }},
       feather_2000:{coins:500, medal:'medalTentacle30d', medalLabel:'30天触手勋章', ok:function(){ return ((window.G&&G.rewards&&G.rewards.feather)||0)>=2000; }},
       medal_5:{coins:400, medal:'medalLetter30d', medalLabel:'30天字母勋章', ok:function(){ var rt=getRewardTotals(); return ((rt.medalCurrent30d||0)+(rt.medalTentacle30d||0)+(rt.medalLetter30d||0)+(rt.badgeCurrentLocal||0)+(rt.badgeLegacyLocal||0)+(rt.medalHomecomingPermanent||0))>=5; }},
-      medal_20:{coins:800, medal:'medalTentacle30d', medalLabel:'30天触手勋章', ok:function(){ var rt=getRewardTotals(); return ((rt.medalCurrent30d||0)+(rt.medalTentacle30d||0)+(rt.medalLetter30d||0)+(rt.badgeCurrentLocal||0)+(rt.badgeLegacyLocal||0)+(rt.medalHomecomingPermanent||0))>=20; }}
+      medal_20:{coins:800, medal:'medalTentacle30d', medalLabel:'30天触手勋章', ok:function(){ var rt=getRewardTotals(); return ((rt.medalCurrent30d||0)+(rt.medalTentacle30d||0)+(rt.medalLetter30d||0)+(rt.badgeCurrentLocal||0)+(rt.badgeLegacyLocal||0)+(rt.medalHomecomingPermanent||0))>=20; }},
+      // 探索成就
+      move_30:{dice:{t:4,n:2}, ok:function(){ return (G.moveCount||0)>=30; }},
+      move_100:{dice:{t:6,n:2}, ok:function(){ return (G.moveCount||0)>=100; }},
+      move_300:{dice:{t:8,n:2}, ok:function(){ return (G.moveCount||0)>=300; }},
+      // 银行成就
+      bank_2000:{item:{type:'warmth',n:1,label:'保暖符'}, ok:function(){ return (MG.bank||0)>=2000; }},
+      bank_10000:{item:{type:'peace',n:1,label:'平安符'}, ok:function(){ return (MG.bank||0)>=10000; }},
+      bank_30000:{dice:{t:10,n:1}, item:{type:'warmth',n:1,label:'保暖符'}, ok:function(){ return (MG.bank||0)>=30000; }},
+      // 持币成就
+      cash_2000:{dice:{t:4,n:3}, ok:function(){ return (MG.coins||0)>=2000; }},
+      cash_8000:{dice:{t:6,n:3}, ok:function(){ return (MG.coins||0)>=8000; }},
+      cash_20000:{dice:{t:12,n:1}, ok:function(){ return (MG.coins||0)>=20000; }},
+      // 骰子收藏成就
+      dicebag_10:{item:{type:'warmth',n:1,label:'保暖符'}, ok:function(){ var d=G.dice||{}; return ((d[4]||0)+(d[6]||0)+(d[8]||0)+(d[10]||0)+(d[12]||0))>=10; }},
+      dicebag_30:{item:{type:'peace',n:1,label:'平安符'}, ok:function(){ var d=G.dice||{}; return ((d[4]||0)+(d[6]||0)+(d[8]||0)+(d[10]||0)+(d[12]||0))>=30; }},
+      dicebag_60:{dice:{t:10,n:2}, ok:function(){ var d=G.dice||{}; return ((d[4]||0)+(d[6]||0)+(d[8]||0)+(d[10]||0)+(d[12]||0))>=60; }},
+      // 综合成就
+      combo_10:{dice:{t:6,n:1}, ok:function(){ return (MG.lastLap||0)>=10 && (MG.stats.rolls||0)>=50; }},
+      combo_30:{item:{type:'peace',n:1,label:'平安符'}, dice:{t:8,n:1}, ok:function(){ return (MG.lastLap||0)>=30 && (MG.stats.rolls||0)>=150; }},
+      combo_60:{dice:{t:12,n:2}, item:{type:'warmth',n:1,label:'保暖符'}, ok:function(){ return (MG.lastLap||0)>=60 && (MG.stats.rolls||0)>=300; }},
+      // 格子觸發成就
+      chance_10:{dice:{t:4,n:2}, ok:function(){ return (MG.stats.chanceHits||0)>=10; }},
+      chance_30:{item:{type:'warmth',n:1,label:'保暖符'}, ok:function(){ return (MG.stats.chanceHits||0)>=30; }},
+      chance_60:{dice:{t:10,n:1}, ok:function(){ return (MG.stats.chanceHits||0)>=60; }},
+      fate_10:{dice:{t:6,n:2}, ok:function(){ return (MG.stats.fateHits||0)>=10; }},
+      fate_30:{item:{type:'peace',n:1,label:'平安符'}, ok:function(){ return (MG.stats.fateHits||0)>=30; }},
+      fate_60:{dice:{t:12,n:1}, ok:function(){ return (MG.stats.fateHits||0)>=60; }},
+      reward_10:{dice:{t:8,n:2}, ok:function(){ return (MG.stats.rewardHits||0)>=10; }},
+      reward_30:{item:{type:'warmth',n:1,label:'保暖符'}, ok:function(){ return (MG.stats.rewardHits||0)>=30; }},
+      reward_60:{item:{type:'peace',n:1,label:'平安符'}, dice:{t:6,n:1}, ok:function(){ return (MG.stats.rewardHits||0)>=60; }}
     };
     var def = defs[k];
     if(!def || !def.ok()) return;
     MG.achClaimed[k] = true; saveMG();
     if(def.coins > 0) addCoins(def.coins, '成就奖励');
     if(def.medal) grantAchMedal_(def.medal, def.medalLabel || def.medal);
+    if(def.dice) grantAchDice_(def.dice.t, def.dice.n);
+    if(def.item) grantAchItem_(def.item.type, def.item.n, def.item.label);
     if(typeof saveBoardV3ToGAS_ === 'function') { try{ saveBoardV3ToGAS_(); }catch(e){} }
     if(typeof syncBackpack === 'function') { try{ syncBackpack(); }catch(e){} }
     openPanel('ach');
@@ -2236,8 +2337,49 @@
       signCheck: MG.signCheck || {date:'', count:0}
     };
   };
+  function mergeMGPortableData_(o){
+    if(!o || typeof o !== 'object') return;
+    MG.coins = Math.max(parseInt(MG.coins,10)||0, parseInt(o.coins,10)||0);
+    MG.bank = Math.max(parseInt(MG.bank,10)||0, parseInt(o.bank,10)||0);
+    MG.lastSign = MG.lastSign || o.lastSign || '';
+    MG.lastSpin = MG.lastSpin || o.lastSpin || '';
+    MG.signStreak = Math.max(parseInt(MG.signStreak,10)||0, parseInt(o.signStreak,10)||0);
+    var inTasks = (o.tasks && typeof o.tasks === 'object') ? o.tasks : null;
+    if(inTasks){
+      MG.tasks = MG.tasks || {date:'',rolls:0,laps:0,spins:0,claimed:{}};
+      if(!MG.tasks.date) MG.tasks.date = inTasks.date || '';
+      if(MG.tasks.date === inTasks.date){
+        MG.tasks.rolls = Math.max(parseInt(MG.tasks.rolls,10)||0, parseInt(inTasks.rolls,10)||0);
+        MG.tasks.laps = Math.max(parseInt(MG.tasks.laps,10)||0, parseInt(inTasks.laps,10)||0);
+        MG.tasks.spins = Math.max(parseInt(MG.tasks.spins,10)||0, parseInt(inTasks.spins,10)||0);
+        var ic = (inTasks.claimed && typeof inTasks.claimed==='object') ? inTasks.claimed : {};
+        MG.tasks.claimed = Object.assign({}, ic, MG.tasks.claimed || {});
+      }
+    }
+    var inAch = (o.achClaimed && typeof o.achClaimed === 'object') ? o.achClaimed : {};
+    MG.achClaimed = Object.assign({}, inAch, MG.achClaimed || {});
+    var baseStats = {rolls:0,laps:0,spins:0,coinsEarned:0,chanceHits:0,fateHits:0,rewardHits:0};
+    var inStats = Object.assign({}, baseStats, (o.stats && typeof o.stats==='object')?o.stats:{});
+    MG.stats = Object.assign({}, baseStats, MG.stats || {});
+    Object.keys(baseStats).forEach(function(k){ MG.stats[k] = Math.max(parseInt(MG.stats[k],10)||0, parseInt(inStats[k],10)||0); });
+    MG.lastLap = Math.max((typeof MG.lastLap==='number'?MG.lastLap:(G.lap||0)), (typeof o.lastLap==='number'?o.lastLap:0), (G.lap||0));
+    var inRT = (o.rewardTotals && typeof o.rewardTotals === 'object') ? o.rewardTotals : {};
+    MG.rewardTotals = Object.assign({}, EMPTY_REWARD_TOTALS, MG.rewardTotals || {});
+    Object.keys(EMPTY_REWARD_TOTALS).forEach(function(k){ MG.rewardTotals[k] = Math.max(parseInt(MG.rewardTotals[k],10)||0, parseInt(inRT[k],10)||0); });
+    MG.lastWheelResult = MG.lastWheelResult || o.lastWheelResult || '';
+    var inSC = (o.signCheck && typeof o.signCheck === 'object') ? o.signCheck : null;
+    if(inSC){
+      MG.signCheck = MG.signCheck || {date:'',count:0};
+      if(!MG.signCheck.date) MG.signCheck = inSC;
+      else if(MG.signCheck.date === inSC.date) MG.signCheck.count = Math.max(parseInt(MG.signCheck.count,10)||0, parseInt(inSC.count,10)||0);
+    }
+    ensureRewardTotals_();
+    MG.user = G.userId || MG.user;
+    saveMG(); renderBar();
+  }
   window.__applyMGPortableData = function(o){
     if(!o || typeof o !== 'object') return;
+    // 直接套用（用於明確匯入）；雲端還原請用 mergeMGPortableData_
     MG.coins = parseInt(o.coins, 10) || 0;
     MG.bank = parseInt(o.bank, 10) || 0;
     MG.lastSign = o.lastSign || '';
@@ -2246,7 +2388,7 @@
     MG.tasks = (o.tasks && typeof o.tasks === 'object') ? o.tasks : {date:'',rolls:0,laps:0,spins:0,claimed:{}};
     if(!MG.tasks.claimed) MG.tasks.claimed = {};
     MG.achClaimed = (o.achClaimed && typeof o.achClaimed === 'object') ? o.achClaimed : {};
-    MG.stats = Object.assign({rolls:0,laps:0,spins:0,coinsEarned:0}, o.stats || {});
+    MG.stats = Object.assign({rolls:0,laps:0,spins:0,coinsEarned:0,chanceHits:0,fateHits:0,rewardHits:0}, o.stats || {});
     MG.lastLap = (typeof o.lastLap === 'number') ? o.lastLap : (G.lap || 0);
     MG.rewardTotals = Object.assign({}, EMPTY_REWARD_TOTALS, (o.rewardTotals && typeof o.rewardTotals === 'object') ? o.rewardTotals : {});
     MG.lastWheelResult = o.lastWheelResult || '';
@@ -2255,7 +2397,8 @@
     MG.user = G.userId || MG.user;
     saveMG(); renderBar();
   };
+  window.__mergeMGPortableData = mergeMGPortableData_;
   window.MG = MG;
 
-  console.log('MG v3.11 loaded');
+  console.log('MG v3.13 loaded');
 })();

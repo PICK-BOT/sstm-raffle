@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>大富翁走格子 v3.11 - SSTM</title>
+<title>大富翁走格子 v3.13 - SSTM</title>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -441,7 +441,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 <!-- ===== SCREEN 1: ID ===== -->
 <div id="screen-id" class="screen active">
   <div class="glass-card">
-    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.11</span></h2>
+    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.13</span></h2>
     <p>输入论坛 ID 与 UID 开始游戏</p>
     <input id="inp-id" class="inp" type="text" placeholder="论坛 ID" maxlength="50"
       onkeydown="if(event.key==='Enter')s1Confirm()">
@@ -491,7 +491,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 
 <!-- ===== SCREEN 3: MAIN ===== -->
 <div id="screen-main" class="screen">
-  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.11</span></h1>
+  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.13</span></h1>
 
   <div id="player-bar">
     <div id="p-avatar"></div>
@@ -1114,13 +1114,10 @@ function s1Confirm(){
     else setBGOfflineMode_(false);
     var total=(data&&data.found)?(data.d4+data.d6+data.d8+data.d10+data.d12):0;
     if(data&&data.ok&&data.found&&total>0){
-      // 有余额：显示选项
+      // 有余额：直接进入游戏（保留残留骰子）
       window._balanceDice={4:data.d4,6:data.d6,8:data.d8,10:data.d10,12:data.d12};
-      var chips=[4,6,8,10,12].filter(t=>data['d'+t]>0)
-        .map(t=>'<span class="dbadge">d'+t+' ×'+data['d'+t]+'</span>').join('');
-      document.getElementById('balance-info').innerHTML=
-        '<p style="color:#FFD93D;margin:0 0 6px;font-size:.9rem">🎲 发现上次剩余骰子：</p>'+chips;
-      document.getElementById('balance-result').style.display='block';
+      useBalance();
+      return;
     } else {
       // 无余额：正常流程
       window._balanceDice=null;
@@ -1668,8 +1665,16 @@ window.doRoll=doRoll;
 // CELL EFFECTS
 // ================================================================
 function applyCell(cell,dice,raw,result){
-  var diceStr='d'+dice+' 投出 '+raw+(result!==raw?' (×2='+result+')':'')
-    +'  格'+((G.pos-result+BOARD.length)%BOARD.length)+'→格'+G.pos;
+  var isRealRoll = (typeof dice === 'number' && typeof raw === 'number' && typeof result === 'number' && isFinite(dice) && isFinite(raw) && isFinite(result));
+  var diceStr = '';
+  if(isRealRoll){
+    var fromPos = ((G.pos - (result % BOARD.length)) % BOARD.length + BOARD.length) % BOARD.length;
+    var multTxt = (result !== raw && raw !== 0) ? ' (×' + (result/raw) + '=' + result + ')' : '';
+    diceStr = 'd' + dice + ' 投出 ' + raw + multTxt + '  格' + fromPos + '→格' + G.pos;
+  } else {
+    // 來自機會/命運等卡片移動後的落點效果：不顯示骰子計算字樣
+    diceStr = (typeof result === 'string' && result && result !== '-') ? result : '';
+  }
 
   if(G.shield&&(cell.type==='惩罚'||cell.type==='冻结')){
     G.shield=false;
@@ -1681,6 +1686,7 @@ function applyCell(cell,dice,raw,result){
   }
 
   if(cell.type==='奖励'){
+    try{ if(window.MG && MG.stats){ MG.stats.rewardHits=(MG.stats.rewardHits||0)+1; if(typeof saveMG==='function') saveMG(); } }catch(e){}
     setSp('char-sprite','happy'); setSp('p-avatar','happy'); setSp('center-char','cheer');
     regA('ok',()=>{
       addRewardFromText_(cell.name);
@@ -1725,11 +1731,13 @@ function applyCell(cell,dice,raw,result){
       name:cell.name,desc:cell.desc,btns:[{lbl:'传送！',k:'ok',gold:true}]});
 
   } else if(cell.type==='机会'){
+    try{ if(window.MG && MG.stats){ MG.stats.chanceHits=(MG.stats.chanceHits||0)+1; if(typeof saveMG==='function') saveMG(); } }catch(e){}
     setSp('char-sprite','shy'); setSp('p-avatar','shy'); setSp('center-char','think');
     var card=CHANCE_CARDS[Math.floor(Math.random()*CHANCE_CARDS.length)];
     showChanceCard(card,diceStr);
 
   } else if(cell.type==='命运'){
+    try{ if(window.MG && MG.stats){ MG.stats.fateHits=(MG.stats.fateHits||0)+1; if(typeof saveMG==='function') saveMG(); } }catch(e){}
     setSp('char-sprite','think'); setSp('p-avatar','think'); setSp('center-char','think');
     var fc=FATE_CARDS[Math.floor(Math.random()*FATE_CARDS.length)];
     showFateCard(fc,diceStr);
@@ -1810,9 +1818,11 @@ function endTurn(){
 function showChanceCard(card,diceStr){
   var k='chance';
   regA(k,()=>{ closeOv(); applyChance(card); });
-  var lbl=card.type==='advance'?'前进 '+card.value+' 格'
-    :card.type==='retreat'?'退后 '+card.value+' 格'
-    :card.type==='goto'?'跳到格 '+card.value
+  var v = (card && card.value!==undefined && card.value!==null) ? card.value : '';
+  var vNum = parseInt(v,10);
+  var lbl=card.type==='advance'?'前进 '+(isFinite(vNum)?vNum:0)+' 格'
+    :card.type==='retreat'?'退后 '+(isFinite(vNum)?vNum:0)+' 格'
+    :card.type==='goto'?'跳到格 '+(isFinite(vNum)?vNum:0)
     :card.type==='random'?'随机传送！'
     :card.type==='extra_roll'?'获得额外投骰'
     :card.type==='unfreeze'?'存入背包'
