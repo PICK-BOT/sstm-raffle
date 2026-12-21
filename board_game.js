@@ -4,10 +4,12 @@
  * v3.5：主画面可纵向滚动，窄宽度/矮视窗下可滚动到「更新/存档/读档」按钮
  * v3.6：每日签到成功改为游戏风格弹窗，显示已经成功签到+领取金币
  * v3.7：修正论坛抓取部分兑换后重复累计；免费转盘需当日新手保护区回复5次；签到云端记录；机会/命运落点再触发；勋章奖不并发节操羽毛；富豪榜云端排行；成就扩充折叠；玩家进度完整奖励记录
+ * v3.8：转盘支持1/5/10/全额金币连转；成就独立按鈕與高難度/低金幣/勳章獎勵；雲端獎勵名稱中文化
+ * v3.9：修正機會/命運格 NaN 顯示；凍結/任務狀態持久化防 F5/重登規避；登入記住但不自動登入，新增登出
  */
 (function(){
   'use strict';
-  var BG_V3_VERSION = 'v3.7';
+  var BG_V3_VERSION = 'v3.9';
   var BG_ACTIVITY_SHEET = '大富翁返乡活跃度';
   var BG_LOGIN_UID_KEY = 'boardGameLoginUid_v1';
   var BG_LOGIN_ID_UID_MAP = 'boardGameIdUidMap_v1';
@@ -449,7 +451,11 @@
       localStorage.setItem('bgame_v3_' + G.userId, JSON.stringify({
         lap: G.lap, forumRemainder: G.forumRemainder,
         manualEarnedSnap: G.manualEarnedSnap, forumCreditedByDay: G.forumCreditedByDay, medals: G.medals,
-        forumUid: G.forumUid, unlocked: G._v3Unlocked
+        forumUid: G.forumUid, unlocked: G._v3Unlocked,
+        frozen: G.frozen||0, pos: G.pos||0, dice: G.dice||{}, backpack: G.backpack||[],
+        rewards: G.rewards||{seiso:0,feather:0}, rollCount: G.rollCount||0, moveCount: G.moveCount||0,
+        pending: !!G.pending, autoRoll: !!G.autoRoll, effectSkip: !!G.effectSkip, autoUseItems: !!G.autoUseItems,
+        diceMult: G.diceMult||1
       }));
     }catch(e){}
     if(typeof saveBoardV3ToGAS_ === 'function') saveBoardV3ToGAS_();
@@ -465,6 +471,19 @@
       if(o.medals) G.medals = Object.assign(G.medals, o.medals);
       if(o.forumUid) G.forumUid = o.forumUid;
       if(o.unlocked) G._v3Unlocked = Object.assign(G._v3Unlocked, o.unlocked);
+      if(o.frozen != null) G.frozen = Math.max(0, parseInt(o.frozen,10)||0);
+      if(o.pos != null && !isNaN(parseInt(o.pos,10))) G.pos = Math.max(0, Math.min((typeof BOARD!=='undefined'?BOARD.length-1:27), parseInt(o.pos,10)||0));
+      if(o.dice && typeof o.dice === 'object') G.dice = Object.assign({}, G.dice, o.dice);
+      if(Array.isArray(o.backpack)) G.backpack = o.backpack;
+      if(o.rewards && typeof o.rewards === 'object') G.rewards = Object.assign({seiso:0,feather:0}, o.rewards);
+      if(o.rollCount != null) G.rollCount = parseInt(o.rollCount,10)||0;
+      if(o.moveCount != null) G.moveCount = parseInt(o.moveCount,10)||0;
+      // 重新載入時不保留進行中的動畫鎖定，避免卡死；但保留凍結/任務狀態
+      G.pending = false;
+      if(o.autoRoll != null) G.autoRoll = !!o.autoRoll;
+      if(o.effectSkip != null) G.effectSkip = !!o.effectSkip;
+      if(o.autoUseItems != null) G.autoUseItems = !!o.autoUseItems;
+      if(o.diceMult != null) G.diceMult = parseInt(o.diceMult,10)||1;
     }catch(e){}
   }
 
@@ -1129,7 +1148,12 @@
     loadV3State_(G.userId);
     G.forumUid = getLoginUid_() || G.forumUid;
     _origS2();
+    // 恢復本地保存的狀態（防止F5/重新登入規避凍結/任務）
+    try{ if(typeof loadPos==='function'){ var sp=loadPos(G.userId); if(sp!=null && !isNaN(sp)) G.pos=Math.max(0,Math.min((typeof BOARD!=='undefined'?BOARD.length-1:27),sp)); } }catch(e){}
+    try{ if(typeof charMove==='function') charMove(G.pos||0,true); if(typeof hlCell==='function') hlCell(G.pos||0); }catch(e){}
+    updateDiceUI(); updateBar(); updateBackpackBtn(); if(typeof updateRewardBar_==='function') updateRewardBar_();
     updateLapUI_(); updateMultUI_(); renderRewardPanel_(); renderWarmthBar_(); updateForumRemainderUI_();
+    if(G.frozen>0){ try{ if(typeof showFreezeOv==='function') showFreezeOv(); }catch(e){} }
     runTutorial_();
   };
   window.s2Start = s2Start;
@@ -1139,7 +1163,11 @@
     loadV3State_(G.userId);
     G.forumUid = getLoginUid_() || G.forumUid;
     _origUseBalance();
+    try{ if(typeof loadPos==='function'){ var sp=loadPos(G.userId); if(sp!=null && !isNaN(sp)) G.pos=Math.max(0,Math.min((typeof BOARD!=='undefined'?BOARD.length-1:27),sp)); } }catch(e){}
+    try{ if(typeof charMove==='function') charMove(G.pos||0,true); if(typeof hlCell==='function') hlCell(G.pos||0); }catch(e){}
+    updateDiceUI(); updateBar(); updateBackpackBtn(); if(typeof updateRewardBar_==='function') updateRewardBar_();
     updateLapUI_(); updateMultUI_(); renderRewardPanel_(); renderWarmthBar_(); updateForumRemainderUI_();
+    if(G.frozen>0){ try{ if(typeof showFreezeOv==='function') showFreezeOv(); }catch(e){} }
     runTutorial_();
   };
   window.useBalance = useBalance;
@@ -1518,10 +1546,13 @@
         '<div class="mg-row"><span>节操 / 羽毛上限</span><span>' + (G.rewards.seiso||0) + ' / 5000 · ' + (G.rewards.feather||0) + ' / 2000</span></div>' +
         '<div class="mg-muted">节操或羽毛达到上限后，抽到的基础奖励会转为 30 天勋章；棋盘上的节操/羽毛奖励达到上限后折算为金币。</div></div>' +
         '<div class="mg-card" style="text-align:center"><div class="mg-wheel" id="mg-wheel">🎡</div>' +
-        '<div class="mg-muted">每天 1 次免费（需当日新手保护区回复满 5 次），付费可继续转。</div>' +
+        '<div class="mg-muted">每天 1 次免费（需当日新手保护区回复满 5 次），付费可继续转。可选 1/5/10 次或全部金币。</div>' +
         '<div style="display:flex;gap:8px;justify-content:center;margin-top:10px;flex-wrap:wrap">' +
-        '<button class="mg-btn gold" ' + (free?'':'disabled') + ' onclick="MG.spinWheel(false)">' + (free?'免费转一次（需当日新手区回复5次）':'今日免费次数已用完') + '</button>' +
-        '<button class="mg-btn" onclick="MG.spinWheel(true)">花 300 金币再转</button></div></div>' +
+        '<button class="mg-btn gold" ' + (free?'':'disabled') + ' onclick="MG.spinWheel(\'free\')">' + (free?'免费转1次（需当日新手区回复5次）':'今日免费已用完') + '</button>' +
+        '<button class="mg-btn" onclick="MG.spinWheel(\'paid1\')">付费转1次(300)</button>' +
+        '<button class="mg-btn" onclick="MG.spinWheel(\'paid5\')">转5次(1500)</button>' +
+        '<button class="mg-btn" onclick="MG.spinWheel(\'paid10\')">转10次(3000)</button>' +
+        '<button class="mg-btn" onclick="MG.spinWheel(\'all\')">全部金币拿去转</button></div></div>' +
         '<div class="mg-card"><div class="mg-row"><span>今日免费次数</span><span class="mg-tag">' + (free?'可用':'已用完') + '</span></div></div>' +
         lastRow +
         '<div class="mg-card"><div style="font-weight:800;color:#FFD93D;margin-bottom:5px">基础奖励（每次必得其一）</div>' + commonRows +
@@ -1541,6 +1572,18 @@
         var pc = Math.min(100, Math.round(c/m*100));
         return '<div class="mg-progress"><i style="width:' + pc + '%"></i></div><div class="mg-muted">' + c + '/' + m + '</div>';
       }
+      var h3 = '<div class="mg-card"><div style="font-weight:800;margin-bottom:6px">📅 每日任务（' + d.date + '）</div>' +
+        '<div class="mg-row"><span>投掷 5 次</span><span>' + (d.rolls>=5?'<span class="mg-gold">完成</span>':d.rolls) + '</span></div>' + bar(d.rolls,5) +
+        '<div style="text-align:right"><button class="mg-btn small" ' + (d.rolls>=5&&!d.claimed.r5?'':'disabled') + ' onclick="MG.claimTask(\'r5\',300,\'d6\')">领取 300 金币 + d6</button></div>' +
+        '<div class="mg-row"><span>完成 1 圈</span><span>' + (d.laps>=1?'<span class="mg-gold">完成</span>':d.laps) + '</span></div>' + bar(d.laps,1) +
+        '<div style="text-align:right"><button class="mg-btn small" ' + (d.laps>=1&&!d.claimed.l1?'':'disabled') + ' onclick="MG.claimTask(\'l1\',0,\'warmth\')">领取 保暖符 ×1</button></div>' +
+        '<div class="mg-row"><span>转盘 1 次</span><span>' + (d.spins>=1?'<span class="mg-gold">完成</span>':d.spins) + '</span></div>' + bar(d.spins,1) +
+        '<div style="text-align:right"><button class="mg-btn small" ' + (d.spins>=1&&!d.claimed.s1?'':'disabled') + ' onclick="MG.claimTask(\'s1\',200,\'d6\')">领取 200 金币 + d6</button></div>' +
+        '</div>' +
+        '<div class="mg-muted" style="padding:0 4px">成就已移至独立「🏅 成就」按钮查看。</div>';
+      return h3;
+    }
+    if(name === 'ach'){
       function achCat(id, title, items){
         MG.ui = MG.ui || {achCollapsed:{}};
         MG.ui.achCollapsed = MG.ui.achCollapsed || {};
@@ -1554,10 +1597,12 @@
           items.forEach(function(it){
             var claimed = !!MG.achClaimed[it.key];
             var ok = !!it.ok();
+            var rewardText = (it.rewardCoins?('领取 '+fmt(it.rewardCoins)+' 金币'):'领取奖励');
+            if(it.rewardMedal) rewardText += (it.rewardCoins?' + ':'领取 ') + it.rewardMedalLabel;
             h += '<div style="padding:8px 0;border-top:1px solid rgba(255,255,255,.08)">';
             h += '<div class="mg-row"><span>' + it.name + '</span><span style="opacity:.85">' + it.progress() + '</span></div>';
             h += '<div class="mg-muted" style="margin:4px 0 6px">' + it.desc + '</div>';
-            h += '<div style="text-align:right"><button class="mg-btn small" ' + ((ok && !claimed)?'':'disabled') + ' onclick="MG.claimAch(\''+it.key+'\','+it.reward+')">' + (claimed?'已领取':'领取 '+fmt(it.reward)+' 金币') + '</button></div>';
+            h += '<div style="text-align:right"><button class="mg-btn small" ' + ((ok && !claimed)?'':'disabled') + ' onclick="MG.claimAch(\''+it.key+'\')">' + (claimed?'已领取':rewardText) + '</button></div>';
             h += '</div>';
           });
         }
@@ -1573,44 +1618,38 @@
       var totalSeiso = (window.G && G.rewards && G.rewards.seiso) ? G.rewards.seiso : 0;
       var totalFeather = (window.G && G.rewards && G.rewards.feather) ? G.rewards.feather : 0;
       var rt = (typeof getRewardTotals === 'function') ? getRewardTotals() : {};
-      var h3 = '<div class="mg-card"><div style="font-weight:800;margin-bottom:6px">📅 每日任务（' + d.date + '）</div>' +
-        '<div class="mg-row"><span>投掷 5 次</span><span>' + (d.rolls>=5?'<span class="mg-gold">完成</span>':d.rolls) + '</span></div>' + bar(d.rolls,5) +
-        '<div style="text-align:right"><button class="mg-btn small" ' + (d.rolls>=5&&!d.claimed.r5?'':'disabled') + ' onclick="MG.claimTask(\'r5\',300,\'d6\')">领取 300 金币 + d6</button></div>' +
-        '<div class="mg-row"><span>完成 1 圈</span><span>' + (d.laps>=1?'<span class="mg-gold">完成</span>':d.laps) + '</span></div>' + bar(d.laps,1) +
-        '<div style="text-align:right"><button class="mg-btn small" ' + (d.laps>=1&&!d.claimed.l1?'':'disabled') + ' onclick="MG.claimTask(\'l1\',0,\'warmth\')">领取 保暖符 ×1</button></div>' +
-        '<div class="mg-row"><span>转盘 1 次</span><span>' + (d.spins>=1?'<span class="mg-gold">完成</span>':d.spins) + '</span></div>' + bar(d.spins,1) +
-        '<div style="text-align:right"><button class="mg-btn small" ' + (d.spins>=1&&!d.claimed.s1?'':'disabled') + ' onclick="MG.claimTask(\'s1\',200,\'d6\')">领取 200 金币 + d6</button></div>' +
-        '</div>';
-      h3 += achCat('wealth','💰 财富成就',[
-        {key:'a1', name:'小有积蓄', desc:'累计获得 1,000 金币', reward:500, ok:function(){return coinsEarned>=1000;}, progress:function(){return fmt(coinsEarned)+' / 1,000';}},
-        {key:'a2', name:'财富成长', desc:'累计获得 5,000 金币', reward:2000, ok:function(){return coinsEarned>=5000;}, progress:function(){return fmt(coinsEarned)+' / 5,000';}},
-        {key:'wealth_10k', name:'万元户', desc:'累计获得 10,000 金币', reward:3000, ok:function(){return coinsEarned>=10000;}, progress:function(){return fmt(coinsEarned)+' / 10,000';}},
-        {key:'wealth_30k', name:'富豪之路', desc:'累计获得 30,000 金币', reward:6000, ok:function(){return coinsEarned>=30000;}, progress:function(){return fmt(coinsEarned)+' / 30,000';}}
+      var h3 = '';
+      h3 += achCat('wealth','💰 财富成就（高难度）',[
+        {key:'a1', name:'小有积蓄', desc:'累计获得 5,000 金币', rewardCoins:200, ok:function(){return coinsEarned>=5000;}, progress:function(){return fmt(coinsEarned)+' / 5,000';}},
+        {key:'a2', name:'财富成长', desc:'累计获得 20,000 金币', rewardCoins:500, ok:function(){return coinsEarned>=20000;}, progress:function(){return fmt(coinsEarned)+' / 20,000';}},
+        {key:'wealth_50k', name:'万元俱乐部', desc:'累计获得 50,000 金币', rewardCoins:800, rewardMedal:'medalLetter30d', rewardMedalLabel:'30天字母勋章 x1', ok:function(){return coinsEarned>=50000;}, progress:function(){return fmt(coinsEarned)+' / 50,000';}},
+        {key:'wealth_100k', name:'富豪之路', desc:'累计获得 100,000 金币', rewardCoins:1200, rewardMedal:'medalTentacle30d', rewardMedalLabel:'30天触手勋章 x1', ok:function(){return coinsEarned>=100000;}, progress:function(){return fmt(coinsEarned)+' / 100,000';}}
       ]);
-      h3 += achCat('lap','🏁 圈数成就',[
-        {key:'a3', name:'初入赛道', desc:'完成 5 圈', reward:3000, ok:function(){return laps>=5;}, progress:function(){return laps+' / 5 圈';}},
-        {key:'lap_15', name:'稳定推进', desc:'完成 15 圈', reward:5000, ok:function(){return laps>=15;}, progress:function(){return laps+' / 15 圈';}},
-        {key:'lap_30', name:'环岛大师', desc:'完成 30 圈', reward:8000, ok:function(){return laps>=30;}, progress:function(){return laps+' / 30 圈';}}
+      h3 += achCat('lap','🏁 圈数成就（高难度）',[
+        {key:'a3', name:'初入赛道', desc:'完成 10 圈', rewardCoins:300, ok:function(){return laps>=10;}, progress:function(){return laps+' / 10 圈';}},
+        {key:'lap_30', name:'稳定推进', desc:'完成 30 圈', rewardCoins:600, rewardMedal:'medalLetter30d', rewardMedalLabel:'30天字母勋章 x1', ok:function(){return laps>=30;}, progress:function(){return laps+' / 30 圈';}},
+        {key:'lap_60', name:'环岛大师', desc:'完成 60 圈', rewardCoins:1000, rewardMedal:'medalTentacle30d', rewardMedalLabel:'30天触手勋章 x1', ok:function(){return laps>=60;}, progress:function(){return laps+' / 60 圈';}}
       ]);
-      h3 += achCat('roll','🎲 掷骰成就',[
-        {key:'roll_20', name:'初试手气', desc:'累计掷骰 20 次', reward:800, ok:function(){return rolls>=20;}, progress:function(){return rolls+' / 20 次';}},
-        {key:'roll_100', name:'骰子常客', desc:'累计掷骰 100 次', reward:2500, ok:function(){return rolls>=100;}, progress:function(){return rolls+' / 100 次';}},
-        {key:'roll_300', name:'命运旅人', desc:'累计掷骰 300 次', reward:6000, ok:function(){return rolls>=300;}, progress:function(){return rolls+' / 300 次';}}
+      h3 += achCat('roll','🎲 掷骰成就（高难度）',[
+        {key:'roll_100', name:'骰子常客', desc:'累计掷骰 100 次', rewardCoins:200, ok:function(){return rolls>=100;}, progress:function(){return rolls+' / 100 次';}},
+        {key:'roll_300', name:'命运旅人', desc:'累计掷骰 300 次', rewardCoins:400, rewardMedal:'medalLetter30d', rewardMedalLabel:'30天字母勋章 x1', ok:function(){return rolls>=300;}, progress:function(){return rolls+' / 300 次';}},
+        {key:'roll_1000', name:'永恒旅途', desc:'累计掷骰 1000 次', rewardCoins:800, rewardMedal:'medalTentacle30d', rewardMedalLabel:'30天触手勋章 x1', ok:function(){return rolls>=1000;}, progress:function(){return rolls+' / 1000 次';}}
       ]);
-      h3 += achCat('spin','🎡 转盘成就',[
-        {key:'spin_5', name:'转盘新手', desc:'累计转盘 5 次', reward:800, ok:function(){return spinsCount>=5;}, progress:function(){return spinsCount+' / 5 次';}},
-        {key:'spin_20', name:'转盘熟手', desc:'累计转盘 20 次', reward:2500, ok:function(){return spinsCount>=20;}, progress:function(){return spinsCount+' / 20 次';}},
-        {key:'spin_50', name:'转盘收藏家', desc:'累计转盘 50 次', reward:6000, ok:function(){return spinsCount>=50;}, progress:function(){return spinsCount+' / 50 次';}}
+      h3 += achCat('spin','🎡 转盘成就（高难度）',[
+        {key:'spin_20', name:'转盘熟手', desc:'累计转盘 20 次', rewardCoins:200, ok:function(){return spinsCount>=20;}, progress:function(){return spinsCount+' / 20 次';}},
+        {key:'spin_50', name:'转盘收藏家', desc:'累计转盘 50 次', rewardCoins:400, rewardMedal:'medalLetter30d', rewardMedalLabel:'30天字母勋章 x1', ok:function(){return spinsCount>=50;}, progress:function(){return spinsCount+' / 50 次';}},
+        {key:'spin_200', name:'转盘狂热', desc:'累计转盘 200 次', rewardCoins:800, rewardMedal:'medalTentacle30d', rewardMedalLabel:'30天触手勋章 x1', ok:function(){return spinsCount>=200;}, progress:function(){return spinsCount+' / 200 次';}}
       ]);
-      h3 += achCat('sign','📅 签到成就',[
-        {key:'sign_3', name:'连续签到 3 天', desc:'连续签到达到 3 天', reward:600, ok:function(){return streak>=3 || signs>=3;}, progress:function(){return '连续 '+streak+' 天 / 累计 '+signs+' 天';}},
-        {key:'sign_7', name:'连续签到 7 天', desc:'连续签到达到 7 天', reward:2000, ok:function(){return streak>=7 || signs>=7;}, progress:function(){return '连续 '+streak+' 天 / 累计 '+signs+' 天';}},
-        {key:'sign_30', name:'月度签到者', desc:'累计签到 30 天', reward:5000, ok:function(){return signs>=30;}, progress:function(){return signs+' / 30 天';}}
+      h3 += achCat('sign','📅 签到成就（高难度）',[
+        {key:'sign_7', name:'连续签到 7 天', desc:'连续签到达到 7 天（或累计签到达7天）', rewardCoins:200, ok:function(){return streak>=7 || signs>=7;}, progress:function(){return '连续 '+streak+' 天 / 累计 '+signs+' 天';}},
+        {key:'sign_30', name:'月度签到者', desc:'累计签到 30 天', rewardCoins:500, rewardMedal:'medalLetter30d', rewardMedalLabel:'30天字母勋章 x1', ok:function(){return signs>=30;}, progress:function(){return signs+' / 30 天';}},
+        {key:'sign_100', name:'长期坚持', desc:'累计签到 100 天', rewardCoins:1000, rewardMedal:'medalTentacle30d', rewardMedalLabel:'30天触手勋章 x1', ok:function(){return signs>=100;}, progress:function(){return signs+' / 100 天';}}
       ]);
-      h3 += achCat('collect','🎁 收集成就',[
-        {key:'seiso_100', name:'节操收藏', desc:'累计获得节操 100', reward:800, ok:function(){return totalSeiso>=100;}, progress:function(){return totalSeiso+' / 100';}},
-        {key:'feather_100', name:'羽毛收藏', desc:'累计获得羽毛 100', reward:800, ok:function(){return totalFeather>=100;}, progress:function(){return totalFeather+' / 100';}},
-        {key:'medal_any_1', name:'勋章初得', desc:'获得任意勋章/牌组 1 次（含历史统计）', reward:1500, ok:function(){return ((rt.medalCurrent30d||0)+(rt.medalTentacle30d||0)+(rt.medalLetter30d||0)+(rt.badgeCurrentLocal||0)+(rt.badgeLegacyLocal||0)+(rt.medalHomecomingPermanent||0))>=1;}, progress:function(){return ((rt.medalCurrent30d||0)+(rt.medalTentacle30d||0)+(rt.medalLetter30d||0)+(rt.badgeCurrentLocal||0)+(rt.badgeLegacyLocal||0)+(rt.medalHomecomingPermanent||0))+' / 1';}}
+      h3 += achCat('collect','🎁 收集成就（高难度）',[
+        {key:'seiso_500', name:'节操收藏家', desc:'累计获得节操 500', rewardCoins:200, ok:function(){return totalSeiso>=500;}, progress:function(){return totalSeiso+' / 500';}},
+        {key:'feather_500', name:'羽毛收藏家', desc:'累计获得羽毛 500', rewardCoins:200, ok:function(){return totalFeather>=500;}, progress:function(){return totalFeather+' / 500';}},
+        {key:'medal_5', name:'勋章收藏家', desc:'获得任意勋章/牌组 5 次（含历史统计）', rewardCoins:400, rewardMedal:'medalLetter30d', rewardMedalLabel:'30天字母勋章 x1', ok:function(){return ((rt.medalCurrent30d||0)+(rt.medalTentacle30d||0)+(rt.medalLetter30d||0)+(rt.badgeCurrentLocal||0)+(rt.badgeLegacyLocal||0)+(rt.medalHomecomingPermanent||0))>=5;}, progress:function(){return ((rt.medalCurrent30d||0)+(rt.medalTentacle30d||0)+(rt.medalLetter30d||0)+(rt.badgeCurrentLocal||0)+(rt.badgeLegacyLocal||0)+(rt.medalHomecomingPermanent||0))+' / 5';}},
+        {key:'medal_20', name:'勋章大师', desc:'获得任意勋章/牌组 20 次（含历史统计）', rewardCoins:800, rewardMedal:'medalTentacle30d', rewardMedalLabel:'30天触手勋章 x1', ok:function(){return ((rt.medalCurrent30d||0)+(rt.medalTentacle30d||0)+(rt.medalLetter30d||0)+(rt.badgeCurrentLocal||0)+(rt.badgeLegacyLocal||0)+(rt.medalHomecomingPermanent||0))>=20;}, progress:function(){return ((rt.medalCurrent30d||0)+(rt.medalTentacle30d||0)+(rt.medalLetter30d||0)+(rt.badgeCurrentLocal||0)+(rt.badgeLegacyLocal||0)+(rt.medalHomecomingPermanent||0))+' / 20';}}
       ]);
       return h3;
     }
@@ -1645,12 +1684,12 @@
     if(name === 'help'){
       return '<div class="mg-card"><div style="font-weight:800;color:#FFD93D;margin-bottom:6px">💰 金币</div>' +
         '<div class="mg-muted">奖励格、圈数工资、任务和签到会产出金币；转盘产出节操、羽毛和稀有奖励。节操上限 5000、羽毛上限 2000，达到上限后转盘奖励会转为 30 天勋章，棋盘奖励会折算成金币。第 5 圈取得永久本期勋章后，将不再获得 30 天本期勋章，相关奖励改为 30 天触手或字母勋章。金币可用于商店购物和转盘付费。</div></div>' +
-        '<div class="mg-card"><div style="font-weight:800;color:#FFD93D;margin-bottom:6px">📌 规则补充（v3.7）</div>' +
-        '<div class="mg-muted">1) 每日免费转盘 1 次，且需当日已在「新手保护区」回复满 5 次（比照签到检测）。<br>2) 转盘若抽中勋章/牌组/永久兑换卷，本次只获得该稀有奖励，不会同时获得节操/羽毛。<br>3) 机会/命运卡导致前进、后退、传送到其他格子时，会再触发一次落点格子的效果。<br>4) 论坛抓取已做本地记账防重：部分兑换后再更新，不会重复累计已记账的同日回复/被引用。<br>5) 签到与玩家进度会同步到云端；富豪榜以云端实际玩家净资产排行。</div></div>' +
+        '<div class="mg-card"><div style="font-weight:800;color:#FFD93D;margin-bottom:6px">📌 规则补充（v3.9）</div>' +
+        '<div class="mg-muted">1) 每日免费转盘 1 次，且需当日已在「新手保护区」回复满 5 次（比照签到检测）。<br>2) 转盘支持单次转动，也可选择 5 次、10 次，或一次把当前全部金币拿去转（每次 300 金币）。<br>3) 转盘若抽中勋章/牌组/永久兑换卷，本次只获得该稀有奖励，不会同时获得节操/羽毛。<br>4) 机会/命运卡导致前进、后退、传送到其他格子时，会再触发一次落点格子的效果。<br>5) 成就已独立为「🏅 成就」按钮；成就难度提高、金币奖励调低，部分高阶成就会额外搭配 30 天勋章系列奖励。<br>6) 冻结/任务待完成状态会持久保存，刷新(F5)或重新登入不会规避；请依任务/解冻方式继续。<br>7) 论坛抓取已做本地记账防重：部分兑换后再更新，不会重复累计已记账的同日回复/被引用。<br>8) 签到与玩家进度会同步到云端；富豪榜以云端实际玩家净资产排行；云端奖励记录使用中文名称。</div></div>' +
         '<div class="mg-card"><div style="font-weight:800;color:#FFD93D;margin-bottom:6px">🏦 银行</div>' +
         '<div class="mg-muted">银行只用于存放金币，存取自由，没有利息。银行里的钱不会被随意花掉，也算净资产。</div></div>' +
         '<div class="mg-card"><div style="font-weight:800;color:#FFD93D;margin-bottom:6px">🎡 转盘 / 📋 任务 / 📅 签到</div>' +
-        '<div class="mg-muted">转盘每天 1 次免费（需当日新手保护区回复满 5 次，比照签到检测），也能花金币再转。未抽中稀有奖时必得 10/30 节操或 10/30 羽毛之一；另有 10% 勋章组、1% 本地用户牌组、0.01% 往期返乡勋章永久兑换卷判定。若抽中勋章/牌组/永久兑换卷，本次只获得该稀有奖励（不并发节操/羽毛）。奖励总数会记录在背包与存档。</div></div>' +
+        '<div class="mg-muted">转盘每天 1 次免费（需当日新手保护区回复满 5 次，比照签到检测），也能花金币再转（可选 1/5/10/全部金币）。未抽中稀有奖时必得 10/30 节操或 10/30 羽毛之一；另有 10% 勋章组、1% 本地用户牌组、0.01% 往期返乡勋章永久兑换卷判定。若抽中勋章/牌组/永久兑换卷，本次只获得该稀有奖励（不并发节操/羽毛）。奖励总数会记录在背包与存档。</div></div>' +
         '<div class="mg-card"><div style="font-weight:800;color:#FFD93D;margin-bottom:6px">🎒 背包</div>' +
         '<div class="mg-muted">保暖符用于减少冻结回合；平安符在遭遇退后惩罚时可抵消。点击背包里的 i 可查看完整说明。</div></div>';
     }
@@ -1853,17 +1892,16 @@
     if(typeof renderBagPanel === 'function') renderBagPanel();
     return p;
   }
-  async function spinWheel(paid){
+  async function spinWheel(mode){
     ensureDaily();
     if(MG._spinning){ if(typeof setMsg === 'function') setMsg('转盘正在转动，请稍候'); return; }
-    if(paid){
-      if(MG.coins < 300){
-        if(typeof window.showV3Alert_ === 'function') window.showV3Alert_('💰 金币不足', '当前金币 <b>' + fmt(MG.coins) + '</b>，本次转盘需要 <b>300</b> 金币。');
-        else if(typeof alert === 'function') alert('金币不足');
-        if(typeof setMsg === 'function') setMsg('金币不足，转盘需要 300 金币');
-        return;
-      }
-    }else{
+    // 相容舊呼叫：true=付費1次, false=免費1次
+    if(mode === true) mode = 'paid1';
+    if(mode === false || mode == null) mode = 'free';
+    var costPer = 300;
+    var isFree = (mode === 'free');
+
+    if(isFree){
       if(MG.lastSpin === mgToday()){ if(typeof setMsg === 'function') setMsg('今日免费次数已用完'); return; }
       var uid = '';
       try{ uid = String(G.forumUid || localStorage.getItem('boardGameLoginUid_v1') || MG.user || '').trim(); }catch(e){}
@@ -1885,18 +1923,33 @@
       MG._spinning = false;
     }
 
-    if(paid){
-      spendCoins(300);
-    }else{
-      MG.lastSpin = mgToday();
+    var times = 1;
+    if(mode === 'paid5') times = 5;
+    else if(mode === 'paid10') times = 10;
+    else if(mode === 'all') times = Math.floor((parseInt(MG.coins,10)||0) / costPer);
+    else if(mode === 'paid1') times = 1;
+
+    if(!isFree){
+      if(times <= 0){ if(typeof setMsg === 'function') setMsg('金币不足，无法转盘'); return; }
+      var totalCost = times * costPer;
+      if(MG.coins < totalCost){
+        if(typeof window.showV3Alert_ === 'function') window.showV3Alert_('💰 金币不足', '当前金币 <b>' + fmt(MG.coins) + '</b>，本次需要 <b>' + fmt(totalCost) + '</b> 金币（'+times+' 次）。');
+        else if(typeof alert === 'function') alert('金币不足');
+        if(typeof setMsg === 'function') setMsg('金币不足，转盘需要 ' + totalCost + ' 金币');
+        return;
+      }
     }
+
+    if(!isFree){ spendCoins(times * costPer); }
+    else { MG.lastSpin = mgToday(); }
+
     MG._spinning = true;
-    MG.tasks.spins++;
-    MG.stats.spins = (MG.stats.spins || 0) + 1;
     var w = document.getElementById('mg-wheel');
     if(w){ w.classList.remove('spin'); void w.offsetWidth; w.classList.add('spin'); }
-    setTimeout(function(){
-      // 基础奖必得其一；稀有奖按组独立判定。若抽中勋章/牌组/永久卷，则仅发放该稀有奖（不并发节操/羽毛）。
+
+    var doOne = function(){
+      MG.tasks.spins++;
+      MG.stats.spins = (MG.stats.spins || 0) + 1;
       var base = pickWeighted_(WHEEL_COMMON_PRIZES);
       var rare = null;
       if(Math.random() < 0.10) rare = pickRandom_(wheelMedalPool_());
@@ -1904,14 +1957,37 @@
       else if(Math.random() < 0.0001) rare = WHEEL_PERMANENT_PRIZE;
       var results = rare ? [rare] : [base];
       results = results.map(recordWheelPrize_);
-      MG.lastWheelResult = results.map(function(p){ return (p.icon || '🎁') + ' ' + p.label; }).join(' + ');
+      return results.map(function(p){ return (p.icon || '🎁') + ' ' + p.label; }).join(' + ');
+    };
+
+    var finish = function(lines){
+      MG.lastWheelResult = lines.slice(-6).join('\n');
       MG._spinning = false;
       saveMG();
       if(typeof syncBackpack === 'function') syncBackpack();
       if(typeof saveMGToCloud_ === 'function') saveMGToCloud_('wheel_spin');
       openPanel('wheel');
-      if(typeof setMsg === 'function') setMsg('转盘获得：' + MG.lastWheelResult);
-    }, 850);
+      if(typeof setMsg === 'function') setMsg('转盘完成 ' + lines.length + ' 次');
+      if(lines.length > 1 && typeof window.showV3Alert_ === 'function'){
+        var showLines = lines.slice(0, 30);
+        var more = lines.length > 30 ? '<br><span style="opacity:.7">...其余 ' + (lines.length-30) + ' 次已省略（奖励已入账）</span>' : '';
+        window.showV3Alert_('🎡 转盘结果（' + lines.length + ' 次）', showLines.map(function(x,i){ return (i+1)+'. '+x; }).join('<br>') + more);
+      } else if(lines.length === 1 && typeof setMsg === 'function') {
+        setMsg('转盘获得：' + lines[0]);
+      }
+    };
+
+    if(times <= 1){
+      setTimeout(function(){
+        var line = doOne();
+        finish([line]);
+      }, 850);
+    } else {
+      // 批量：快速結算
+      var lines = [];
+      for(var i=0;i<times;i++) lines.push(doOne());
+      setTimeout(function(){ finish(lines); }, 350);
+    }
   }
   function claimTask(k, coins, extra){
     ensureDaily();
@@ -1935,14 +2011,51 @@
     saveMG(); openPanel('task');
     if(typeof setMsg === 'function') setMsg('任务奖励已领取');
   }
-  function claimAch(k, coins){
+  function grantAchMedal_(id, label){
+    try{
+      G.medals = G.medals || { permCurrent:false, legacyChances:0, letter30d:0, current30d:0, tentacle30d:0, log:[] };
+      G.medals.log = Array.isArray(G.medals.log) ? G.medals.log : [];
+      if(id === 'medalCurrent30d') G.medals.current30d = (G.medals.current30d || 0) + 30;
+      if(id === 'medalTentacle30d') G.medals.tentacle30d = (G.medals.tentacle30d || 0) + 30;
+      if(id === 'medalLetter30d') G.medals.letter30d = (G.medals.letter30d || 0) + 30;
+      G.medals.log.unshift({time:Date.now(), msg:label + ' x1（成就奖励）'});
+      if(G.medals.log.length>50) G.medals.log.length = 50;
+      if(typeof noteRewardTotal === 'function') noteRewardTotal(id, 1);
+      if(typeof addMedalLog_ === 'function') addMedalLog_(label + '（成就）', '🏅');
+    }catch(e){}
+  }
+  function claimAch(k){
     if(MG.achClaimed[k]) return;
-    // 兼容舊成就鍵（條件以面板顯示為準；保留舊鍵最低防呆）
-    if(k === 'a2' && (MG.stats.coinsEarned||0) < 5000) return;
-    if(k === 'a3' && (MG.lastLap||0) < 5) return;
+    var defs = {
+      a1:{coins:200, ok:function(){ return (MG.stats.coinsEarned||0)>=5000; }},
+      a2:{coins:500, ok:function(){ return (MG.stats.coinsEarned||0)>=20000; }},
+      wealth_50k:{coins:800, medal:'medalLetter30d', medalLabel:'30天字母勋章', ok:function(){ return (MG.stats.coinsEarned||0)>=50000; }},
+      wealth_100k:{coins:1200, medal:'medalTentacle30d', medalLabel:'30天触手勋章', ok:function(){ return (MG.stats.coinsEarned||0)>=100000; }},
+      a3:{coins:300, ok:function(){ return (MG.lastLap||0)>=10; }},
+      lap_30:{coins:600, medal:'medalLetter30d', medalLabel:'30天字母勋章', ok:function(){ return (MG.lastLap||0)>=30; }},
+      lap_60:{coins:1000, medal:'medalTentacle30d', medalLabel:'30天触手勋章', ok:function(){ return (MG.lastLap||0)>=60; }},
+      roll_100:{coins:200, ok:function(){ return (MG.stats.rolls||0)>=100; }},
+      roll_300:{coins:400, medal:'medalLetter30d', medalLabel:'30天字母勋章', ok:function(){ return (MG.stats.rolls||0)>=300; }},
+      roll_1000:{coins:800, medal:'medalTentacle30d', medalLabel:'30天触手勋章', ok:function(){ return (MG.stats.rolls||0)>=1000; }},
+      spin_20:{coins:200, ok:function(){ return (MG.stats.spins||0)>=20; }},
+      spin_50:{coins:400, medal:'medalLetter30d', medalLabel:'30天字母勋章', ok:function(){ return (MG.stats.spins||0)>=50; }},
+      spin_200:{coins:800, medal:'medalTentacle30d', medalLabel:'30天触手勋章', ok:function(){ return (MG.stats.spins||0)>=200; }},
+      sign_7:{coins:200, ok:function(){ return (MG.signStreak||0)>=7 || (MG.stats.signs||0)>=7; }},
+      sign_30:{coins:500, medal:'medalLetter30d', medalLabel:'30天字母勋章', ok:function(){ return (MG.stats.signs||0)>=30; }},
+      sign_100:{coins:1000, medal:'medalTentacle30d', medalLabel:'30天触手勋章', ok:function(){ return (MG.stats.signs||0)>=100; }},
+      seiso_500:{coins:200, ok:function(){ return ((window.G&&G.rewards&&G.rewards.seiso)||0)>=500; }},
+      feather_500:{coins:200, ok:function(){ return ((window.G&&G.rewards&&G.rewards.feather)||0)>=500; }},
+      medal_5:{coins:400, medal:'medalLetter30d', medalLabel:'30天字母勋章', ok:function(){ var rt=getRewardTotals(); return ((rt.medalCurrent30d||0)+(rt.medalTentacle30d||0)+(rt.medalLetter30d||0)+(rt.badgeCurrentLocal||0)+(rt.badgeLegacyLocal||0)+(rt.medalHomecomingPermanent||0))>=5; }},
+      medal_20:{coins:800, medal:'medalTentacle30d', medalLabel:'30天触手勋章', ok:function(){ var rt=getRewardTotals(); return ((rt.medalCurrent30d||0)+(rt.medalTentacle30d||0)+(rt.medalLetter30d||0)+(rt.badgeCurrentLocal||0)+(rt.badgeLegacyLocal||0)+(rt.medalHomecomingPermanent||0))>=20; }}
+    };
+    var def = defs[k];
+    if(!def || !def.ok()) return;
     MG.achClaimed[k] = true; saveMG();
-    if(coins > 0) addCoins(coins, '成就奖励');
-    openPanel('task');
+    if(def.coins > 0) addCoins(def.coins, '成就奖励');
+    if(def.medal) grantAchMedal_(def.medal, def.medalLabel || def.medal);
+    if(typeof saveBoardV3ToGAS_ === 'function') { try{ saveBoardV3ToGAS_(); }catch(e){} }
+    if(typeof syncBackpack === 'function') { try{ syncBackpack(); }catch(e){} }
+    openPanel('ach');
     if(typeof setMsg === 'function') setMsg('成就奖励已领取');
   }
   function showItemHelp(type){
@@ -2093,5 +2206,5 @@
   };
   window.MG = MG;
 
-  console.log('MG v3.7 loaded');
+  console.log('MG v3.9 loaded');
 })();

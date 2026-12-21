@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>大富翁走格子 v3.7 - SSTM</title>
+<title>大富翁走格子 v3.9 - SSTM</title>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -441,7 +441,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 <!-- ===== SCREEN 1: ID ===== -->
 <div id="screen-id" class="screen active">
   <div class="glass-card">
-    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.5</span></h2>
+    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.9</span></h2>
     <p>输入论坛 ID 与 UID 开始游戏</p>
     <input id="inp-id" class="inp" type="text" placeholder="论坛 ID" maxlength="50"
       onkeydown="if(event.key==='Enter')s1Confirm()">
@@ -491,7 +491,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 
 <!-- ===== SCREEN 3: MAIN ===== -->
 <div id="screen-main" class="screen">
-  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.5</span></h1>
+  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.9</span></h1>
 
   <div id="player-bar">
     <div id="p-avatar"></div>
@@ -506,6 +506,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
       <div id="p-net">🏦 0</div>
     </div>
     <div id="freeze-badge">❄ 冻结 <span id="freeze-n">0</span> 回</div>
+    <button id="bg-logout-btn" type="button" onclick="bgLogout_()" style="margin-left:auto;background:rgba(255,255,255,.08);color:#ffdede;border:1px solid rgba(255,120,120,.35);border-radius:10px;padding:6px 10px;font-size:.75rem;cursor:pointer;">登出</button>
   </div>
 
   <div id="board-wrap">
@@ -560,6 +561,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
       <button class="act-btn" type="button" onclick="MG.openPanel('shop')">🏪 商店</button>
       <button class="act-btn" type="button" onclick="MG.openPanel('wheel')">🎡 转盘</button>
       <button class="act-btn" type="button" onclick="MG.openPanel('task')">📋 任务</button>
+      <button class="act-btn" type="button" onclick="MG.openPanel('ach')">🏅 成就</button>
       <button class="act-btn" type="button" onclick="MG.openPanel('rank')">🏆 排行</button>
       <button class="act-btn" type="button" onclick="MG.openPanel('sign')">📅 签到</button>
       <button class="act-btn" type="button" onclick="MG.openPanel('help')">❓ 玩法</button>
@@ -814,6 +816,41 @@ function restoreBoardCharToken_(){
 
 var BOARD_ID_HISTORY_KEY_ = 'boardGameIdHistory_v1';
 var BOARD_ID_HISTORY_MAX_ = 5;
+var BG_LAST_LOGIN_KEY_ = 'boardGameLastLogin_v1';
+function bgSaveLastLogin_(id, uid){
+  try{ localStorage.setItem(BG_LAST_LOGIN_KEY_, JSON.stringify({id:String(id||''), uid:String(uid||'')})); }catch(e){}
+}
+function bgLoadLastLogin_(){
+  try{ return JSON.parse(localStorage.getItem(BG_LAST_LOGIN_KEY_)||'null'); }catch(e){ return null; }
+}
+function bgPrefillLogin_(){
+  try{
+    var last = bgLoadLastLogin_();
+    if(!last) return;
+    var idEl=document.getElementById('inp-id');
+    var uidEl=document.getElementById('inp-uid');
+    if(idEl && !idEl.value && last.id) idEl.value = last.id;
+    if(uidEl && !uidEl.value && last.uid) uidEl.value = last.uid;
+  }catch(e){}
+}
+function bgLogout_(){
+  try{
+    if(!confirm('确定要登出吗？（会保留本地存档，但不会自动登入）')) return;
+  }catch(e){}
+  try{ localStorage.removeItem(BG_LAST_LOGIN_KEY_); }catch(e){}
+  try{ localStorage.removeItem('boardGameLoginUid_v1'); }catch(e){}
+  try{
+    G.userId=''; G.forumUid=''; G.pending=false; G.frozen=0;
+    window._balanceDice=null; window._mergeBalance=false;
+  }catch(e){}
+  try{
+    var inpId=document.getElementById('inp-id'); if(inpId) inpId.value='';
+    var inpUid=document.getElementById('inp-uid'); if(inpUid) inpUid.value='';
+    var br=document.getElementById('balance-result'); if(br) br.style.display='none';
+    var err=document.getElementById('id-err'); if(err) err.textContent='';
+  }catch(e){}
+  try{ showScreen('screen-id'); }catch(e){ location.reload(); }
+}
 function loadBoardIdHistory_(){
   try { return JSON.parse(localStorage.getItem(BOARD_ID_HISTORY_KEY_)) || []; } catch(e) { return []; }
 }
@@ -1055,8 +1092,11 @@ window.addEventListener('beforeunload',function(){
 // SCREEN 1
 function s1Confirm(){
   var v=document.getElementById('inp-id').value.trim();
+  var uidVal=(document.getElementById('inp-uid')?document.getElementById('inp-uid').value:'').trim();
   if(!v){document.getElementById('id-err').textContent='请输入论坛 ID';return;}
   G.userId=v;
+  if(uidVal){ G.forumUid = uidVal; try{ localStorage.setItem('boardGameLoginUid_v1', String(uidVal)); }catch(e){} try{ if(typeof saveLoginMap_==='function') saveLoginMap_(v, uidVal); }catch(e){} }
+  try{ if(typeof bgSaveLastLogin_==='function') bgSaveLastLogin_(v, uidVal); }catch(e){}
   saveBoardIdHistory_(v);
   document.getElementById('id-err').textContent='';
   document.getElementById('balance-result').style.display='none';
@@ -1723,18 +1763,22 @@ function triggerLandedCell_(sourceLabel){
   }
 }
 function moveSteps(steps, sourceLabel){
-  if(!steps){ endTurn(); return; }
-  var n=Math.abs(steps), dir=steps>0?1:-1;
-  var path=[], cur=G.pos;
+  var n0 = parseInt(steps,10);
+  if(isNaN(n0) || n0===0){ endTurn(); return; }
+  var n=Math.abs(n0), dir=n0>0?1:-1;
+  var path=[], cur=(parseInt(G.pos,10)||0);
   for(var i=0;i<n;i++){ cur=(cur+dir+BOARD.length)%BOARD.length; path.push(cur); }
   animWalk(path,()=>{ G.pos=cur; hlCell(G.pos); updateBar(); triggerLandedCell_(sourceLabel||'移动'); });
 }
 
 function jumpTo(dest, sourceLabel){
-  charMove(dest,false);
-  setTimeout(()=>{ G.pos=dest; hlCell(dest); updateBar();
+  var d = parseInt(dest,10);
+  if(isNaN(d)){ d = 0; }
+  d = ((d % BOARD.length) + BOARD.length) % BOARD.length;
+  charMove(d,false);
+  setTimeout(()=>{ G.pos=d; hlCell(d); updateBar();
     setSp('char-sprite','land');
-    document.getElementById('center-msg').textContent='传送到格 '+dest;
+    document.getElementById('center-msg').textContent='传送到格 '+d;
     triggerLandedCell_(sourceLabel||'传送');
   },350);
 }
@@ -1780,13 +1824,17 @@ function showChanceCard(card,diceStr){
 }
 
 function applyChance(card){
-  var t=card.type, v=card.value;
+  var t=card && card.type, v=card ? card.value : undefined;
   G._cardLandingTriggered = false;
   if(t==='advance'){
-    var p=[]; for(var i=1;i<=v;i++) p.push((G.pos+i)%BOARD.length);
+    var n = Math.max(0, parseInt(v,10)||0);
+    if(n<=0){ endTurn(); return; }
+    var p=[]; for(var i=1;i<=n;i++) p.push((G.pos+i)%BOARD.length);
     animWalk(p,()=>{ G.pos=p[p.length-1]; hlCell(G.pos); updateBar(); triggerLandedCell_('机会卡前进'); });
   } else if(t==='retreat'){
-    var p2=[]; for(var j=1;j<=v;j++) p2.push((G.pos-j+BOARD.length)%BOARD.length);
+    var n2 = Math.max(0, parseInt(v,10)||0);
+    if(n2<=0){ endTurn(); return; }
+    var p2=[]; for(var j=1;j<=n2;j++) p2.push((G.pos-j+BOARD.length)%BOARD.length);
     animWalk(p2,()=>{ G.pos=p2[p2.length-1]; hlCell(G.pos); updateBar(); triggerLandedCell_('机会卡后退'); });
   } else if(t==='goto'){ jumpTo(v,'机会卡传送');
   } else if(t==='random'){ jumpTo(Math.floor(Math.random()*BOARD.length),'机会卡随机传送');
@@ -1833,9 +1881,9 @@ function showFateCard(card,diceStr){
 }
 
 function applyFate(card){
-  var t=card.type, v=card.value;
+  var t=card && card.type, v=card ? card.value : undefined;
   G._cardLandingTriggered = false;
-  if(t==='freeze'){ G.frozen=v; updateBar(); setSp('char-sprite','frozen'); endTurn(); setMsg('冻结 '+v+' 回合');
+  if(t==='freeze'){ var fv=Math.max(1,parseInt(v,10)||1); G.frozen=fv; updateBar(); setSp('char-sprite','frozen'); endTurn(); setMsg('冻结 '+fv+' 回合');
   } else if(t==='next_reward'){ jumpTo(nextRewardCell(),'命运卡前往奖励格');
   } else if(t==='goto_double'){ G.doubleNext=true; jumpTo(0,'命运卡回到起点');
   } else if(t==='double_next'){ G.doubleNext=true; endTurn(); setMsg('下次投骰点数翻倍！');
@@ -1843,9 +1891,13 @@ function applyFate(card){
     var cc=CHANCE_CARDS[Math.floor(Math.random()*CHANCE_CARDS.length)];
     showChanceCard(cc,'');
   } else if(t==='reward_dice'){
-    G.dice[v.t]=(G.dice[v.t]||0)+v.c; updateDiceUI(); endTurn(); setMsg('获得 d'+v.t+' ×'+v.c+'！');
+    var dt = (v && v.t!=null) ? parseInt(v.t,10) : 6;
+    var dc = (v && v.c!=null) ? parseInt(v.c,10) : 1;
+    if(isNaN(dt)) dt=6; if(isNaN(dc)||dc<=0) dc=1;
+    G.dice[dt]=(G.dice[dt]||0)+dc; updateDiceUI(); endTurn(); setMsg('获得 d'+dt+' ×'+dc+'！');
   } else if(t==='retreat_rnd'){
-    var steps=Math.floor(Math.random()*v)+1;
+    var maxN=Math.max(1,parseInt(v,10)||1);
+    var steps=Math.floor(Math.random()*maxN)+1;
     var p=[]; for(var m=1;m<=steps;m++) p.push((G.pos-m+BOARD.length)%BOARD.length);
     animWalk(p,()=>{ G.pos=p[p.length-1]; hlCell(G.pos); updateBar(); triggerLandedCell_('命运卡后退'); });
   } else if(t==='goto'){ jumpTo(v,'命运卡传送');
@@ -2637,7 +2689,7 @@ function downloadBGData_() {
   setTimeout(function(){ URL.revokeObjectURL(url); }, 1000);
 }
 
-window.addEventListener('DOMContentLoaded', function(){ renderBoardIdHistory_(); });
+window.addEventListener('DOMContentLoaded', function(){ renderBoardIdHistory_(); bgPrefillLogin_(); });
 
 
 
