@@ -9,11 +9,11 @@
  * v3.10：成就名稱移除(高難度)備註；簽到成就最高30天；節操/羽毛增加多階段成就
  * v3.11：簽到成就追加14天
  * v3.12：追加5種成就系列（探索/存款/持幣/骰子收藏/綜合），獎勵含各面骰子、保暖符、平安符
- * v3.20：追加命運/機會/獎勵格觸發次數成就（各3階段）
+ * v3.22：追加命運/機會/獎勵格觸發次數成就（各3階段）
  */
 (function(){
   'use strict';
-  var BG_V3_VERSION = 'v3.20';
+  var BG_V3_VERSION = 'v3.22';
   var BG_ACTIVITY_SHEET = '大富翁返乡活跃度';
   var BG_LOGIN_UID_KEY = 'boardGameLoginUid_v1';
   var BG_LOGIN_ID_UID_MAP = 'boardGameIdUidMap_v1';
@@ -45,11 +45,13 @@
   function localDateISO_(d){
     if(!d && window.BG_TEST_TODAY && /^\d{4}-\d{2}-\d{2}$/.test(window.BG_TEST_TODAY)) return window.BG_TEST_TODAY;
     var n = d || new Date();
-    return n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-' + String(n.getDate()).padStart(2, '0');
+    // 固定用 UTC+8（避免玩家裝置時區不同）
+    var t = new Date(n.getTime() + 8 * 3600000);
+    return t.getUTCFullYear() + '-' + String(t.getUTCMonth() + 1).padStart(2, '0') + '-' + String(t.getUTCDate()).padStart(2, '0');
   }
   var BG_FETCH_PERIODS_ = [
-    { start: '2026-11-24', end: '2026-12-24' },
-    { start: '2026-12-25', end: '2027-01-25' }
+    { start: '2026-11-23', end: '2026-12-23' },
+    { start: '2026-12-24', end: '2027-01-24' }
   ];
   function getFetchPeriodRule_(){
     var today = localDateISO_();
@@ -563,14 +565,9 @@
     var unlocked = !!window._fffDateUnlocked;
     if(rangeBox) rangeBox.style.display = unlocked ? '' : 'none';
     if(unlockRow) unlockRow.style.display = unlocked ? 'none' : 'flex';
-    if(unlocked){
-      if(fs && !fs.dataset.userTouched) fs.value = monthStartISO();
-      if(fe && !fe.dataset.userTouched) fe.value = localDateISO_();
-      if(hint) hint.innerHTML = '已解锁，可自选日期区间抓取。';
-    }else{
-      if(unlockInput) unlockInput.value = '';
-      if(hint) hint.innerHTML = '当前不在活动期间，请输入 <b>SSTM</b> 解锁日期选择。';
-    }
+    if(hint) hint.innerHTML = '目前非活动时间，不可使用论坛抓取。<br>活动区间：<b>2026/11/23~2026/12/23</b>、<b>2026/12/24~2027/01/24</b>';
+    if(rangeBox) rangeBox.style.display = 'none';
+    if(unlockRow) unlockRow.style.display = 'none';
   }
 
   window.fffUnlockDates_ = function(){
@@ -585,6 +582,50 @@
     initForumDates_();
   };
 
+  function fffRefreshRemainderBox_(){
+    var r = parseInt((G.forumRemainder && G.forumRemainder.replies) || 0, 10) || 0;
+    var c = parseInt((G.forumRemainder && G.forumRemainder.citations) || 0, 10) || 0;
+    var info = document.getElementById('fff-remainder-info');
+    if(info) info.innerHTML = '回复 <b style="color:#FFD93D">' + r + '</b> / 被引用 <b style="color:#FFD93D">' + c + '</b>';
+    var rr = document.getElementById('fff-rem-r'); if(rr) rr.value = String(r);
+    var rc = document.getElementById('fff-rem-c'); if(rc) rc.value = String(c);
+    var box = document.getElementById('fff-remainder-box'); if(box) box.style.display = '';
+  }
+  window.fffRefreshRemainderBox_ = fffRefreshRemainderBox_;
+  window.fffToggleRemainderPartial_ = function(){
+    var box = document.getElementById('fff-remainder-partial');
+    if(!box) return;
+    box.style.display = (box.style.display === 'none' || !box.style.display) ? 'block' : 'none';
+    fffRefreshRemainderBox_();
+  };
+  window.fffRedeemStoredRemainder_ = function(mode){
+    var availR = parseInt((G.forumRemainder && G.forumRemainder.replies) || 0, 10) || 0;
+    var availC = parseInt((G.forumRemainder && G.forumRemainder.citations) || 0, 10) || 0;
+    if(availR <= 0 && availC <= 0){
+      if(typeof window.showV3Alert_==='function') window.showV3Alert_('🎁 未兑换库存', '目前没有未兑换的回复/被引用。');
+      else alert('目前没有未兑换的回复/被引用。');
+      return;
+    }
+    var useR = availR, useC = availC;
+    if(mode === 'partial'){
+      useR = Math.min(availR, Math.max(0, parseInt((document.getElementById('fff-rem-r') || {}).value, 10) || 0));
+      useC = Math.min(availC, Math.max(0, parseInt((document.getElementById('fff-rem-c') || {}).value, 10) || 0));
+      if(useR <= 0 && useC <= 0){
+        if(typeof window.showV3Alert_==='function') window.showV3Alert_('🎁 未兑换库存', '请输入要兑换的回复/被引用数量。');
+        else alert('请输入要兑换的回复/被引用数量。');
+        return;
+      }
+    }
+    G.forumRemainder.replies = Math.max(0, availR - useR);
+    G.forumRemainder.citations = Math.max(0, availC - useC);
+    applyDiceFromForum_(useR, useC);
+    updateForumRemainderUI_();
+    fffRefreshRemainderBox_();
+    try{ if(typeof saveV3State_==='function') saveV3State_(); }catch(e){}
+    try{ if(typeof syncBackpack==='function') syncBackpack(); }catch(e){}
+    if(typeof window.showV3Alert_==='function') window.showV3Alert_('🎁 兑换完成', '已兑换未兑换库存：回复 <b>' + useR + '</b> / 被引用 <b>' + useC + '</b><br>剩余未兑换：回复 <b>' + (G.forumRemainder.replies||0) + '</b> / 被引用 <b>' + (G.forumRemainder.citations||0) + '</b>');
+  };
+
   var _origFffOpen = fffOpenModal;
   fffOpenModal = function(isUpdate){
     initForumDates_();
@@ -593,6 +634,7 @@
     if(el){ el.value = uid; el.readOnly = true; el.style.opacity = '0.85'; }
     _origFffOpen(isUpdate);
     if(el){ el.value = uid; el.readOnly = true; }
+    try{ fffRefreshRemainderBox_(); }catch(e){}
   };
   window.fffOpenModal = fffOpenModal;
 
@@ -614,8 +656,8 @@
       if(fe) fe.value = endDate;
     }else{
       if(!window._fffDateUnlocked){
-        alert('当前不在活动期间，请先输入 SSTM 解锁日期选择');
-        return;
+        alert('目前非活动时间，不可使用论坛抓取（活动区间：2026/11/23~2026/12/23、2026/12/24~2027/01/24）');
+      return;
       }
       startDate = (document.getElementById('fff-date-start') || {}).value || '';
       endDate = (document.getElementById('fff-date-end') || {}).value || '';
@@ -1985,8 +2027,6 @@
     if(name === 'help'){
       return '<div class="mg-card"><div style="font-weight:800;color:#FFD93D;margin-bottom:6px">💰 金币</div>' +
         '<div class="mg-muted">奖励格、圈数工资、任务和签到会产出金币；转盘产出节操、羽毛和稀有奖励。节操上限 5000、羽毛上限 2000，达到上限后转盘奖励会转为 30 天勋章，棋盘奖励会折算成金币。第 5 圈取得永久本期勋章后，将不再获得 30 天本期勋章，相关奖励改为 30 天触手或字母勋章。金币可用于商店购物和转盘付费。</div></div>' +
-        '<div class="mg-card"><div style="font-weight:800;color:#FFD93D;margin-bottom:6px">📌 规则补充（v3.9）</div>' +
-        '<div class="mg-muted">1) 每日免费转盘 1 次，且需当日已在「新手保护区」回复满 5 次（比照签到检测）。<br>2) 转盘支持单次转动，也可选择 5 次、10 次，或一次把当前全部金币拿去转（每次 300 金币）。<br>3) 转盘若抽中勋章/牌组/永久兑换卷，本次只获得该稀有奖励，不会同时获得节操/羽毛。<br>4) 机会/命运卡导致前进、后退、传送到其他格子时，会再触发一次落点格子的效果。<br>5) 成就已独立为「🏅 成就」按钮；成就难度提高、金币奖励调低，部分高阶成就会额外搭配 30 天勋章系列奖励。<br>6) 冻结/任务待完成状态会持久保存，刷新(F5)或重新登入不会规避；请依任务/解冻方式继续。<br>7) 论坛抓取已做本地记账防重：部分兑换后再更新，不会重复累计已记账的同日回复/被引用。<br>8) 签到与玩家进度会同步到云端；富豪榜以云端实际玩家净资产排行；云端奖励记录使用中文名称。</div></div>' +
         '<div class="mg-card"><div style="font-weight:800;color:#FFD93D;margin-bottom:6px">🏦 银行</div>' +
         '<div class="mg-muted">银行只用于存放金币，存取自由，没有利息。银行里的钱不会被随意花掉，也算净资产。</div></div>' +
         '<div class="mg-card"><div style="font-weight:800;color:#FFD93D;margin-bottom:6px">🎡 转盘 / 📋 任务 / 📅 签到</div>' +
@@ -2613,5 +2653,5 @@
   window.__mergeMGPortableData = mergeMGPortableData_;
   window.MG = MG;
 
-  console.log('MG v3.20 loaded');
+  console.log('MG v3.22 loaded');
 })();
