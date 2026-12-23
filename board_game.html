@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>大富翁走格子 v3.22 - SSTM</title>
+<title>大富翁走格子 v3.23 - SSTM</title>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -441,12 +441,17 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 <!-- ===== SCREEN 1: ID ===== -->
 <div id="screen-id" class="screen active">
   <div class="glass-card">
-    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.22</span></h2>
+    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.23</span></h2>
     <p>输入论坛 ID 与 UID 开始游戏</p>
     <input id="inp-id" class="inp" type="text" placeholder="论坛 ID" maxlength="50"
       onkeydown="if(event.key==='Enter')s1Confirm()">
     <input id="inp-uid" class="inp" type="number" placeholder="论坛 UID（数字）" inputmode="numeric"
       onkeydown="if(event.key==='Enter')s1Confirm()">
+    <div style="margin:8px 0 2px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);text-align:left">
+      <div style="font-size:.8rem;color:#ddd;line-height:1.7">找不到 UID / ID？可到论坛点自己的头像，复制个人主页网址贴到下面（会自动带入）</div>
+      <input id="inp-profile-url" class="inp" type="text" placeholder="贴上个人主页网址，例如 https://sstm.moe/profile/162254-用户名/" style="margin:8px 0 0" oninput="bgParseProfileUrlInput_()" onkeydown="if(event.key==='Enter'){bgParseProfileUrlInput_();s1Confirm();}">
+      <div id="bg-profile-url-msg" style="font-size:.75rem;color:#8fd3ff;margin-top:6px;min-height:1.2em"></div>
+    </div>
     <button class="btn-gold" id="btn-s1confirm" onclick="s1Confirm()">确认 →</button>
     <div id="bg-id-history-row">
       <div class="bg-ih-label">最近使用的 ID</div>
@@ -491,7 +496,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 
 <!-- ===== SCREEN 3: MAIN ===== -->
 <div id="screen-main" class="screen">
-  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.22</span></h1>
+  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.23</span></h1>
 
   <div id="player-bar">
     <div id="p-avatar"></div>

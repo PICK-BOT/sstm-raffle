@@ -9,11 +9,11 @@
  * v3.10：成就名稱移除(高難度)備註；簽到成就最高30天；節操/羽毛增加多階段成就
  * v3.11：簽到成就追加14天
  * v3.12：追加5種成就系列（探索/存款/持幣/骰子收藏/綜合），獎勵含各面骰子、保暖符、平安符
- * v3.22：追加命運/機會/獎勵格觸發次數成就（各3階段）
+ * v3.23：追加命運/機會/獎勵格觸發次數成就（各3階段）
  */
 (function(){
   'use strict';
-  var BG_V3_VERSION = 'v3.22';
+  var BG_V3_VERSION = 'v3.23';
   var BG_ACTIVITY_SHEET = '大富翁返乡活跃度';
   var BG_LOGIN_UID_KEY = 'boardGameLoginUid_v1';
   var BG_LOGIN_ID_UID_MAP = 'boardGameIdUidMap_v1';
@@ -2653,5 +2653,36 @@
   window.__mergeMGPortableData = mergeMGPortableData_;
   window.MG = MG;
 
-  console.log('MG v3.22 loaded');
+  console.log('MG v3.23 loaded');
 })();
+
+
+  function bgParseProfileUrlInput_(){
+    var inp = document.getElementById('inp-profile-url');
+    var msg = document.getElementById('bg-profile-url-msg');
+    var raw = inp ? String(inp.value || '').trim() : '';
+    if(!raw){
+      if(msg) msg.textContent = '';
+      return;
+    }
+    var m = raw.match(/profile\/(\d+)-([^\/?#]+)/i);
+    if(!m){
+      // 也支援只貼 UID-名稱
+      m = raw.match(/(^|\s)(\d+)-([^\s/?#]+)/);
+      if(m){ m = [m[0], m[2], m[3]]; }
+    }
+    if(!m){
+      if(msg){ msg.style.color = '#ffb347'; msg.textContent = '未辨識到個人主頁網址，請確認格式（需包含 /profile/UID-名稱/）'; }
+      return;
+    }
+    var uid = m[1];
+    var name = m[2] || '';
+    try{ name = decodeURIComponent(name.replace(/\+/g,' ')); }catch(e){ try{ name = decodeURIComponent(name); }catch(e2){} }
+    name = name.replace(/\/$/, '').trim();
+    var uidEl = document.getElementById('inp-uid');
+    var idEl = document.getElementById('inp-id');
+    if(uidEl) uidEl.value = uid;
+    if(idEl && name) idEl.value = name;
+    if(msg){ msg.style.color = '#8fd3ff'; msg.textContent = '已帶入：ID=' + (name||'(空)') + ' / UID=' + uid; }
+  }
+  window.bgParseProfileUrlInput_ = bgParseProfileUrlInput_;
