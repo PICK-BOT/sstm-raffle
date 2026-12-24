@@ -2571,9 +2571,10 @@ async function fffScrape(uid,slug,startDate,endDate){
       if(ts>eTs)continue;
       if(ts<sTs){done=true;break;}
       foundInRange=true;
+      const topicA=item.querySelector('a[href*="/topic/"]');
       const fa=item.querySelector('p.ipsType_light a[href]');
-      const fh=fa?(fa.getAttribute('href')||''):'';
-      if(!RE.test(fh))continue;
+      const hrefForForum = (fa && fa.getAttribute('href')) ? fa.getAttribute('href') : (topicA ? topicA.getAttribute('href')||'' : '');
+      if(!RE.test(hrefForForum||''))continue;
       const dateStr=dayStrFromTs(ts);
       replies++;
       addDay(dateStr,'replies');
@@ -2581,7 +2582,8 @@ async function fffScrape(uid,slug,startDate,endDate){
       const art=item.querySelector('article[id^="elComment_"]');
       const rowId=item.getAttribute('data-rowid')||'';
       const cid=(art && art.id ? art.id.replace('elComment_','') : rowId) || '';
-      const tidm=fh.match(/topic\/(\d+)/);
+      const topicHref = topicA ? (topicA.getAttribute('href')||'') : hrefForForum;
+      const tidm=(topicHref||'').match(/topic\/(\d+)/);
       const tid=tidm?tidm[1]:'';
       if(cid && tid) myPostAnchors.push({cid,tid});
     }
