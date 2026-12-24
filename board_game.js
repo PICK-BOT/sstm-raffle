@@ -10,10 +10,11 @@
  * v3.11：簽到成就追加14天
  * v3.12：追加5種成就系列（探索/存款/持幣/骰子收藏/綜合），獎勵含各面骰子、保暖符、平安符
  * v3.30：追加命運/機會/獎勵格觸發次數成就（各3階段）
+ * v3.31：新手引导改为交互式手把手分步高亮（等待点击后继续）
  */
 (function(){
   'use strict';
-  var BG_V3_VERSION = 'v3.30';
+  var BG_V3_VERSION = 'v3.31';
   var BG_ACTIVITY_SHEET = '大富翁返乡活跃度';
   var BG_LOGIN_UID_KEY = 'boardGameLoginUid_v1';
   var BG_LOGIN_ID_UID_MAP = 'boardGameIdUidMap_v1';
@@ -516,18 +517,131 @@
   window.showV3Alert_ = showV3Alert_;
 
   var _tutorialSteps = [
-    { title: '欢迎', body: '大富翁走格子：投骰移动，触发格子效果，用论坛活跃度兑换骰子。' },
-    { title: '论坛数据', body: '登入 UID 后，论坛抓取会写入云端逐日记录；重复日期不会重复计入。' },
-    { title: '圈数奖励', body: '每完成一圈经过起点计数；第 5 圈得永久本期勋章，之后不再发放30天本期勋章，15/30/45…圈得往期兑换机会。' },
-    { title: '冻结与保暖', body: '冻结可用保暖符、5 回复或 1 被引用跳过；保暖符会放入背包。' },
-    { title: '自动投掷', body: '可使用自动投掷与效果跳过；指定任务命运卡仍会停下等待你完成。' }
+    { title: '欢迎来到大富翁', body: '这是一份手把手的新手引导，会把主要按钮和功能逐一说明。<br>重点区域会用<span style="color:#FFD93D">金色框</span>标出来。<br><br>跟着提示点「下一步」即可。', target: '#board-wrap', hint: '点击「下一步」继续' },
+    { title: '棋盘与角色', body: '中间是棋盘，角色会沿格子移动。<br>落到不同格子会触发效果（金币、道具、任务、机会/命运、冻结等）。<br>中央区域会显示当前位置与状态提示。', target: '#board-wrap', hint: '点击「下一步」继续' },
+    { title: '状态栏', body: '这里显示：ID、当前格子/圈数、金币与净资产。<br>被冻结时会出现冻结提示；「登出」可切换账号。<br>点击未兑换库存提示可打开论坛更新/兑换。', target: '#player-bar', hint: '点击「下一步」继续' },
+    { title: '选择骰子', body: '这里选择要使用的骰子（d4 / d6 / d8 / d10 / d12）。<br>不同骰子面数不同，可用数量来自论坛兑换或奖励。', target: '#dice-btn-row', hint: '点击「下一步」继续' },
+    { title: '投掷数量与倍数', body: '「投掷数量」可一次投多个同类型骰子（依持有数量）。<br>「倍数」可放大本次前进步数（消耗对应倍数资源/规则以游戏内显示为准）。', target: '#roll-count-row', hint: '点击「下一步」继续' },
+    { title: '投骰', body: '按 <b>🎲 投骰</b> 开始移动。<br>角色会按点数前进并触发落点格子效果。', target: '#roll-btn', waitFor: 'target', hint: '👉 可直接点击「🎲 投骰」试一次（或点下一步跳过）' },
+    { title: '自动投掷与跳过', body: '「自动投掷」会连续投骰。<br>「效果跳过」可加快动画/结算表现。<br>「自动使用道具」会在符合条件时自动使用。', target: '#auto-roll-row', hint: '点击「下一步」继续' },
+    { title: '银行 / 商店 / 转盘 / 任务', body: '<b>银行</b>：存取/管理金币。<br><b>商店</b>：购买道具。<br><b>转盘</b>：抽奖。<br><b>任务</b>：查看/完成任务。', target: '.ctrl-action-grid', hint: '点击「下一步」继续' },
+    { title: '成就 / 排行 / 签到 / 玩法', body: '<b>成就</b>：查看达成进度与奖励。<br><b>排行</b>：查看排行榜。<br><b>签到</b>：每日签到领取奖励。<br><b>玩法</b>：查看省流教程与规则说明。', target: '.ctrl-action-grid', hint: '点击「下一步」继续' },
+    { title: '更新与兑换', body: '<b>📡 更新</b>：读取论坛活跃度，兑换骰子/同步数据。<br><b>🎁 兑换</b>：打开兑换/未兑换库存处理。<br>建议先更新，再开始走格子。', target: '#bg-forum-update', hint: '点击「下一步」继续' },
+    { title: '存档 / 读档 / 引导', body: '<b>📥 存档</b>：下载存档。<br><b>📤 读档</b>：读取存档恢复进度。<br><b>📖 引导</b>：可随时重看这份手把手引导。', target: '#bg-save-btn', hint: '点击「下一步」继续' },
+    { title: '背包', body: '右下角背包可查看与使用道具（如保暖符等）。<br>遇到冻结或特殊状况时，可在这里使用道具。', target: '#bg-bag-fab', waitFor: 'target', hint: '👉 可点击背包试试（或点下一步跳过）' },
+    { title: '完成引导', body: '引导结束！你已经看过主要按钮与功能。<br><br>以后想重看：点下方 <b>📖 引导</b> 按钮。<br>想看省流规则：点 <b>❓ 玩法</b>。', target: '#bg-save-btn', hint: '点击「完成」结束引导' }
   ];
-  async function runTutorial_(){
-    try{ if(localStorage.getItem('boardGameTutorial_v3')) return; }catch(e){}
-    for(var i = 0; i < _tutorialSteps.length; i++){
-      await showV3Alert_(_tutorialSteps[i].title, _tutorialSteps[i].body);
+
+  function _bgTutEl(id){ return document.getElementById(id); }
+  function _bgTutShow(){
+    var ov = _bgTutEl('bg-tutorial-overlay');
+    if(ov){ ov.style.display = 'flex'; ov.style.pointerEvents = 'none'; }
+  }
+  function _bgTutHide(){
+    var ov = _bgTutEl('bg-tutorial-overlay');
+    if(ov){ ov.style.display = 'none'; ov.style.pointerEvents = 'none'; }
+  }
+  function _bgTutClearHighlight(){
+    try{ document.querySelectorAll('.bg-tut-hl').forEach(function(el){ el.classList.remove('bg-tut-hl'); }); }catch(e){}
+  }
+  function _bgTutHighlight(target){
+    _bgTutClearHighlight();
+    if(!target) return null;
+    try{ target.classList.add('bg-tut-hl'); }catch(e){}
+    try{ target.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' }); }catch(e){}
+    return target;
+  }
+  function _bgTutPlaceBox(target){
+    var box = _bgTutEl('bg-tutorial-box');
+    if(!box) return;
+    box.style.position = 'fixed';
+    box.style.margin = '0';
+    box.style.maxWidth = 'min(520px, calc(100vw - 24px))';
+    box.style.zIndex = '9998';
+    box.style.pointerEvents = 'auto';
+    if(!target){
+      box.style.left = '50%'; box.style.top = '50%';
+      box.style.transform = 'translate(-50%, -50%)';
+      box.style.right = 'auto'; box.style.bottom = 'auto';
+      return;
     }
-    try{ localStorage.setItem('boardGameTutorial_v3', '1'); }catch(e){}
+    var r = target.getBoundingClientRect();
+    var bw = Math.min(520, window.innerWidth - 24);
+    var bh = box.offsetHeight || 220;
+    var gap = 12;
+    var left = r.left + (r.width / 2) - (bw / 2);
+    left = Math.max(12, Math.min(left, window.innerWidth - bw - 12));
+    var top = r.bottom + gap;
+    if(top + bh > window.innerHeight - 12){
+      top = r.top - bh - gap;
+    }
+    if(top < 12){
+      // fallback: bottom center
+      top = Math.max(12, window.innerHeight - bh - 12);
+    }
+    box.style.left = left + 'px';
+    box.style.top = top + 'px';
+    box.style.transform = 'none';
+    box.style.right = 'auto'; box.style.bottom = 'auto';
+  }
+
+  async function startBGTutorial_(force){
+    try{ if(!force && localStorage.getItem('boardGameTutorial_v31')) return; }catch(e){}
+    var ov = _bgTutEl('bg-tutorial-overlay');
+    var titleEl = _bgTutEl('bg-tutorial-title');
+    var bodyEl = _bgTutEl('bg-tutorial-body');
+    var hintEl = _bgTutEl('bg-tutorial-hint');
+    var nextBtn = _bgTutEl('bg-tutorial-next');
+    var skipBtn = _bgTutEl('bg-tutorial-skip');
+    if(!ov || !titleEl || !bodyEl || !nextBtn){ 
+      // fallback to old behavior
+      for(var j=0;j<_tutorialSteps.length;j++){ await showV3Alert_(_tutorialSteps[j].title, _tutorialSteps[j].body); }
+      try{ localStorage.setItem('boardGameTutorial_v31', '1'); }catch(e){}
+      return;
+    }
+    _bgTutShow();
+    var skipped = false;
+    for(var i=0; i<_tutorialSteps.length; i++){
+      if(skipped) break;
+      var step = _tutorialSteps[i];
+      var target = step.target ? document.querySelector(step.target) : null;
+      _bgTutHighlight(target);
+      titleEl.textContent = step.title || '';
+      bodyEl.innerHTML = step.body || '';
+      hintEl.textContent = step.hint || (step.waitFor === 'target' ? '点击高亮区域或按「下一步」继续' : '点击「下一步」继续');
+      nextBtn.textContent = (i === _tutorialSteps.length - 1) ? '完成' : '下一步 →';
+      _bgTutPlaceBox(target);
+      // reposition after scroll/layout
+      await new Promise(function(r){ setTimeout(r, 80); });
+      _bgTutPlaceBox(target);
+
+      await new Promise(function(resolve){
+        var done = false;
+        function cleanup(){
+          if(done) return; done = true;
+          nextBtn.removeEventListener('click', onNext);
+          skipBtn && skipBtn.removeEventListener('click', onSkip);
+          if(target && onTarget) target.removeEventListener('click', onTarget);
+          resolve();
+        }
+        function onNext(e){ if(e){ e.preventDefault(); e.stopPropagation(); } cleanup(); }
+        function onSkip(e){ if(e){ e.preventDefault(); e.stopPropagation(); } skipped = true; cleanup(); }
+        function onTarget(){ /* let the original click run */ setTimeout(cleanup, 0); }
+        nextBtn.addEventListener('click', onNext);
+        if(skipBtn) skipBtn.addEventListener('click', onSkip);
+        if(target && step.waitFor === 'target'){
+          target.addEventListener('click', onTarget);
+        }
+      });
+    }
+    _bgTutClearHighlight();
+    _bgTutHide();
+    try{ localStorage.setItem('boardGameTutorial_v31', '1'); }catch(e){}
+  }
+  window.startBGTutorial_ = startBGTutorial_;
+
+  async function runTutorial_(){
+    return startBGTutorial_(false);
   }
 
   // ── 登入 UID ──
@@ -2679,7 +2793,7 @@
   window.__mergeMGPortableData = mergeMGPortableData_;
   window.MG = MG;
 
-  console.log('MG v3.30 loaded');
+  console.log('MG v3.31 loaded');
 })();
 
 

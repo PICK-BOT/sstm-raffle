@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>大富翁走格子 v3.30 - SSTM</title>
+<title>大富翁走格子 v3.31 - SSTM</title>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -312,6 +312,15 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 #v3-alert-box{background:#1a1a2e;border:1px solid #666;border-radius:14px;padding:22px 26px;max-width:380px;text-align:center}
 #v3-alert-title{color:#FFD93D;font-size:1.05rem;margin-bottom:10px}
 #v3-alert-body{color:#ddd;font-size:.88rem;line-height:1.6;margin-bottom:16px}
+/* ===== v3.31 新手引导（手把手）：分步高亮 + 等待点击后推进 ===== */
+#bg-tutorial-overlay{display:none;position:fixed;inset:0;z-index:9997;pointer-events:none;align-items:center;justify-content:center}
+#bg-tutorial-box{background:#1a1a2e;border:1px solid #666;border-radius:14px;padding:22px 26px;max-width:520px;text-align:center;pointer-events:auto}
+#bg-tutorial-title{color:#FFD93D;font-size:1.05rem;margin-bottom:10px}
+#bg-tutorial-body{color:#ddd;font-size:.88rem;line-height:1.6;margin-bottom:12px}
+#bg-tutorial-hint{font-size:.72rem;color:#8a86a8;margin-bottom:14px}
+#bg-tutorial-next{margin-top:4px}
+.bg-tut-hl{outline:3px solid #FFD93D!important;outline-offset:2px;animation:bgTutPulse .9s ease-in-out infinite alternate}
+@keyframes bgTutPulse{from{outline-color:#FFD93D}to{outline-color:#FF8C00}}
 #fff-redeem-btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-bottom:10px}
 #fff-redeem-partial{display:none;text-align:left;margin-bottom:12px;padding:10px;background:rgba(0,0,0,.25);border-radius:8px}
 /* ===== v3.3 响应式布局 + 赚钱玩法 ===== */
@@ -442,7 +451,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 <!-- ===== SCREEN 1: ID ===== -->
 <div id="screen-id" class="screen active">
   <div class="glass-card">
-    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.30</span></h2>
+    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.31</span></h2>
     <p>输入论坛 ID 与 UID 开始游戏</p>
     <input id="inp-id" class="inp" type="text" placeholder="论坛 ID" maxlength="50"
       onkeydown="if(event.key==='Enter')s1Confirm()">
@@ -492,12 +501,13 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
     <button class="btn-gold" id="start-btn" onclick="s2Start()">开始游戏 →</button>
     <button class="btn-sub" style="margin-top:10px;width:100%;font-size:.82rem" onclick="typeof downloadBGSaveWithIntro_==='function'?downloadBGSaveWithIntro_():downloadBGData_()">📥 下载游玩存档</button>
     <button class="btn-sub" style="margin-top:6px;width:100%;font-size:.82rem" onclick="typeof importBGSaveWithIntro_==='function'?importBGSaveWithIntro_():importGameSaveData_()">📤 读取存档</button>
+    <button class="btn-sub" style="margin-top:6px;width:100%;font-size:.82rem" onclick="if(typeof startBGTutorial_==='function') startBGTutorial_(true)">📖 新手引导</button>
   </div>
 </div>
 
 <!-- ===== SCREEN 3: MAIN ===== -->
 <div id="screen-main" class="screen">
-  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.30</span></h1>
+  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.31</span></h1>
 
   <div id="player-bar">
     <div id="p-avatar"></div>
@@ -574,10 +584,11 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
     </div>
     <div class="ctrl-sep"></div>
     <div class="ctrl-util-row">
-      <button class="dbtn util-btn" onclick="fffOpenModal(true)">📡 更新</button>
+      <button id="bg-forum-update" class="dbtn util-btn" onclick="fffOpenModal(true)">📡 更新</button>
       <button class="dbtn util-btn" onclick="fffOpenModal(true); setTimeout(function(){ try{ var box=document.getElementById('fff-remainder-box'); if(box) box.open=true; fffToggleRemainderPartial_(); var b=document.getElementById('fff-remainder-partial'); if(b) b.style.display='block'; }catch(e){} },60);">🎁 兑换</button>
-      <button class="dbtn util-btn" onclick="typeof downloadBGSaveWithIntro_==='function'?downloadBGSaveWithIntro_():downloadBGSave_()">📥 存档</button>
+      <button id="bg-save-btn" class="dbtn util-btn" onclick="typeof downloadBGSaveWithIntro_==='function'?downloadBGSaveWithIntro_():downloadBGSave_()">📥 存档</button>
       <button class="dbtn util-btn" onclick="typeof importBGSaveWithIntro_==='function'?importBGSaveWithIntro_():importGameSaveData_()">📤 读档</button>
+      <button class="dbtn util-btn" onclick="if(typeof startBGTutorial_==='function') startBGTutorial_(true)">📖 引导</button>
     </div>
   </div>
   <div id="status-bar"></div>
@@ -602,6 +613,19 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
       <button id="mg-panel-close" type="button" onclick="MG.closePanel()" title="关闭">×</button>
     </div>
     <div id="mg-panel-body"></div>
+  </div>
+</div>
+
+<!-- ===== TUTORIAL GUIDE (v3.31) ===== -->
+<div id="bg-tutorial-overlay" aria-live="polite">
+  <div id="bg-tutorial-box">
+    <div id="bg-tutorial-title"></div>
+    <div id="bg-tutorial-body"></div>
+    <div id="bg-tutorial-hint"></div>
+    <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+      <button id="bg-tutorial-next" class="btn-gold" type="button">下一步 →</button>
+      <button id="bg-tutorial-skip" class="btn-sub" type="button" style="margin:0">跳过引导</button>
+    </div>
   </div>
 </div>
 
@@ -3130,7 +3154,7 @@ window.__applyPortableSaveData=async function(data){
     </div>
   </div>
 </div>
-<script src="board_game.js"></script>
+<script src="board_game_v3.31.js"></script>
 </body>
 </html>
 
