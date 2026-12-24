@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>大富翁走格子 v3.25 - SSTM</title>
+<title>大富翁走格子 v3.27 - SSTM</title>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -441,7 +441,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 <!-- ===== SCREEN 1: ID ===== -->
 <div id="screen-id" class="screen active">
   <div class="glass-card">
-    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.25</span></h2>
+    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.27</span></h2>
     <p>输入论坛 ID 与 UID 开始游戏</p>
     <input id="inp-id" class="inp" type="text" placeholder="论坛 ID" maxlength="50"
       onkeydown="if(event.key==='Enter')s1Confirm()">
@@ -496,7 +496,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 
 <!-- ===== SCREEN 3: MAIN ===== -->
 <div id="screen-main" class="screen">
-  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.25</span></h1>
+  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.27</span></h1>
 
   <div id="player-bar">
     <div id="p-avatar"></div>
@@ -1124,11 +1124,35 @@ function s1Confirm(){
       window._balanceDice={4:data.d4,6:data.d6,8:data.d8,10:data.d10,12:data.d12};
       useBalance();
       return;
+    }
+    // 無餘額骰子但有既有資料（雲端找到玩家 / 本地有存檔）→ 直接進入棋盤
+    var hasLocalSave = false;
+    try{
+      hasLocalSave = !!localStorage.getItem('bgame_v3_' + v) || !!localStorage.getItem('board_game_pos_' + v);
+    }catch(e){}
+    var hasCloudRecord = !!(data && data.ok && data.found);
+    if(hasCloudRecord || hasLocalSave){
+      window._balanceDice = (data&&data.found) ? {4:data.d4||0,6:data.d6||0,8:data.d8||0,10:data.d10||0,12:data.d12||0} : null;
+      // 若雲端有找到但骰子為0，也用 useBalance 進入（保留存檔/位置/狀態）
+      if(window._balanceDice){ useBalance(); return; }
+      // 本地有存檔但雲端沒回餘額：載入本地狀態直接進入
+      G.dice = G.dice || {4:0,6:0,8:0,10:0,12:0};
+      G.sel=[4,6,8,10,12].find(t=>G.dice[t]>0)||4;
+      G.pos=loadPos(G.userId);
+      try{ if(typeof loadV3State_==='function') loadV3State_(G.userId); }catch(e){}
+      loadRewards_(G.userId);
+      buildBoard(); updateDiceUI(); updateBar();
+      charMove(G.pos,true); hlCell(G.pos);
+      setSp('p-avatar','idle'); setSp('center-char','idle');
+      saveBalance();
+      showScreen('screen-main');
+      return;
     } else {
-      // 无余额：正常流程
+      // 真正新玩家/無資料：進入計算骰子並自動讀取
       window._balanceDice=null;
       calcDice();
       showScreen('screen-dice');
+      setTimeout(function(){ if(typeof autoReadDiceOnEnter_==='function') autoReadDiceOnEnter_(); }, 80);
     }
   });
 }
@@ -1155,6 +1179,7 @@ function goAddDice(){
   calcDice();
   window._mergeBalance=true; // s2Start 时合并
   showScreen('screen-dice');
+  setTimeout(function(){ if(typeof autoReadDiceOnEnter_==='function') autoReadDiceOnEnter_(); }, 80);
 }
 window.goAddDice=goAddDice;
 
@@ -1166,6 +1191,7 @@ function goFresh(){
   window._freshStart=true;
   calcDice();
   showScreen('screen-dice');
+  setTimeout(function(){ if(typeof autoReadDiceOnEnter_==='function') autoReadDiceOnEnter_(); }, 80);
 }
 window.goFresh=goFresh;
 
@@ -2667,9 +2693,77 @@ function fffApplyManualToDice(){
   showScreen('screen-dice');
 }
 window.fffApplyManualToDice=fffApplyManualToDice;
-async function fffDoFetch(){
+
+async function autoReadDiceOnEnter_(){
+  if(window._autoDiceReadRunning) return;
+  window._autoDiceReadRunning = true;
+  try {
+    var uid = String((typeof fffGetCurrentUid==='function'?fffGetCurrentUid():'') || G.forumUid || localStorage.getItem('boardGameLoginUid_v1') || '').trim();
+    if(!/^\d+$/.test(uid)){
+      var goManual = await (window.showV3Confirm_ ? window.showV3Confirm_('找不到論壇 UID','找不到論壇 UID，無法自動讀取。\n要手動輸入回覆/被引用數嗎？\n（取消＝直接進入遊戲）','手動輸入','直接進入遊戲') : Promise.resolve(confirm('找不到論壇 UID，無法自動讀取。\n確定=手動輸入 / 取消=直接進入遊戲')));
+      if(!goManual) s2Start();
+      return;
+    }
+    var el=document.getElementById('fff-uid'); if(el) el.value=uid;
+    try{ fffSaveLastUid(uid); }catch(e){}
+
+    fffOpenLoading();
+    try{
+      fffSetStatus('正在自動讀取論壇資料...');
+      const slug=await fffGetUsername(uid);
+      fffSetStatus('開始統計回覆/被引用...');
+      const startDate=document.getElementById('fff-date-start')?.value || '';
+      const endDate=document.getElementById('fff-date-end')?.value || '';
+      const dateKey=(startDate||'')+'_'+(endDate||'');
+      const raw=await fffScrape(uid,slug,startDate,endDate);
+      fffSetStatus('正在讀取試算表基準...');
+      var sheetB={replies:0,citations:0,ok:false};
+      try{sheetB=await fffFetchSheetBaseline(uid,startDate,endDate);}catch(e2){console.warn(e2);}
+      fffCloseLoading();
+
+      const prev=fffGetImp(uid);
+      const sameRange=!!(prev&&prev.key===dateKey);
+      var baseR=Math.max(sameRange?(prev.r||0):0,sheetB.replies||0);
+      var baseC=Math.max(sameRange?(prev.c||0):0,sheetB.citations||0);
+      var netR=Math.max(0,(parseInt(raw.replies,10)||0)-baseR);
+      var netC=Math.max(0,(parseInt(raw.citations,10)||0)-baseC);
+      _fffResult={uid,dateKey,rawR:raw.replies,rawC:raw.citations,netR,netC,sheetBaseR:sheetB.replies,sheetBaseC:sheetB.citations,sheetOk:sheetB.ok,startDate,endDate,byDay:raw.byDay||{}};
+
+      // 同確認導入：儲存基準/記錄
+      fffSaveImp(uid,dateKey,raw.replies,raw.citations);
+      try{ logForumFetchToGAS_({mode:'board_fetch_auto_dice_enter', forum_uid:String(uid), reply_count:netR, citation_count:netC, startDate:String(startDate||''), endDate:String(endDate||'')}); }catch(e){}
+      var byDayB = _fffResult.byDay || {};
+      Object.keys(byDayB).forEach(function(d){ var c=byDayB[d]; try{ logBoardActivityToGAS_(uid, d, c.replies, c.citations); }catch(e){} });
+
+      document.getElementById('inp-replies').value = netR;
+      document.getElementById('inp-citations').value = netC;
+      calcDice();
+
+      if((parseInt(raw.replies,10)||0)===0 && (parseInt(raw.citations,10)||0)===0){
+        var manual = await (window.showV3Confirm_ ? window.showV3Confirm_('找無回覆記錄','找無回覆記錄（本次讀取為 0 回覆 / 0 被引用）。\n是否要手動輸入？','手動輸入','直接進入遊戲') : Promise.resolve(confirm('找無回覆記錄（0 回覆/0 被引用）。\n確定=手動輸入 / 取消=直接進入遊戲')));
+        if(!manual){ s2Start(); }
+        return;
+      }
+      // 自動帶入後直接進入遊戲（過渡畫面）
+      s2Start();
+    }catch(err){
+      try{ fffCloseLoading(); }catch(e){}
+      console.error(err);
+      var manual2 = await (window.showV3Confirm_ ? window.showV3Confirm_('讀取失敗','論壇自動讀取失敗：'+String(err && err.message || err)+'\n\n是否要手動輸入？','手動輸入','直接進入遊戲') : Promise.resolve(confirm('論壇自動讀取失敗：'+String(err && err.message || err)+'\n確定=手動輸入 / 取消=直接進入遊戲')));
+      if(!manual2) s2Start();
+      return;
+    }
+  } finally {
+    window._autoDiceReadRunning = false;
+  }
+}
+window.autoReadDiceOnEnter_ = autoReadDiceOnEnter_;
+async function fffDoFetch(autoMode){
   const uid=parseInt((document.getElementById('fff-uid').value||'').trim());
-  if(!uid||isNaN(uid)){alert('请输入有效的论坛 UID（数字）');return;}
+  if(!uid||isNaN(uid)){
+    if(autoMode){ throw new Error('NO_UID'); }
+    alert('请输入有效的论坛 UID（数字）');return;
+  }
   fffSaveLastUid(uid);
   const startDate=document.getElementById('fff-date-start').value;
   const endDate=document.getElementById('fff-date-end').value;
@@ -2691,6 +2785,9 @@ async function fffDoFetch(){
     var netR=Math.max(0,raw.replies-baseR);
     var netC=Math.max(0,raw.citations-baseC);
     _fffResult={uid,dateKey,rawR:raw.replies,rawC:raw.citations,netR,netC,sheetBaseR:sheetB.replies,sheetBaseC:sheetB.citations,sheetOk:sheetB.ok,startDate,endDate,byDay:raw.byDay||{}};
+    if(autoMode){
+      return _fffResult;
+    }
     var html='';
     html+='读取结果：<b style="color:#FFD93D">'+netR+'</b> 回复 / <b style="color:#FFD93D">'+netC+'</b> 被引用（可兑换骰子）<br>';
     html+='<small style="opacity:.65">论坛区间总计 '+raw.replies+' / '+raw.citations+'；卡关基准 回复 '+baseR+' / 被引用 '+baseC;
@@ -2700,7 +2797,9 @@ async function fffDoFetch(){
       html+='<br><small style="opacity:.5">若试算表未公开 CSV，仅能用本机记录卡关；请将表「共用」开启连结后再试。</small>';
     fffOpenResult(html,_fffIsUpdate?'确认添加':'确认导入');
   }catch(err){
-    fffCloseLoading();fffOpenModal(_fffIsUpdate);
+    fffCloseLoading();
+    if(autoMode) throw err;
+    fffOpenModal(_fffIsUpdate);
     alert('读取失败：'+err.message);
   }
 }
