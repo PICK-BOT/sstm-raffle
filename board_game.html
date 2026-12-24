@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>大富翁走格子 v3.23 - SSTM</title>
+<title>大富翁走格子 v3.24 - SSTM</title>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -441,7 +441,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 <!-- ===== SCREEN 1: ID ===== -->
 <div id="screen-id" class="screen active">
   <div class="glass-card">
-    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.23</span></h2>
+    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.24</span></h2>
     <p>输入论坛 ID 与 UID 开始游戏</p>
     <input id="inp-id" class="inp" type="text" placeholder="论坛 ID" maxlength="50"
       onkeydown="if(event.key==='Enter')s1Confirm()">
@@ -496,7 +496,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 
 <!-- ===== SCREEN 3: MAIN ===== -->
 <div id="screen-main" class="screen">
-  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.23</span></h1>
+  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.24</span></h1>
 
   <div id="player-bar">
     <div id="p-avatar"></div>
@@ -1880,17 +1880,21 @@ function applyChance(card){
 function showFateCard(card,diceStr){
   var isTask=(card.type==='task_reply'||card.type==='task_citation');
   if(isTask){
+    G.forumTask = {type:card.type, need: Math.max(1, parseInt(card.value,10)|| (card.type==='task_reply'?3:1)), name:card.name||'', desc:card.desc||'', startedAt: Date.now()};
+    try{ if(typeof window.saveV3State_==='function') window.saveV3State_(); }catch(e){}
     _taskUnlockAt=Date.now()+10000;
     regA('done',()=>{
-      if(Date.now()<_taskUnlockAt){ setMsg('任务完成了吗？请确认后再按'); return; }
-      closeOv(); endTurn(); setMsg('任务完成！继续游戏');
+      if(Date.now()<_taskUnlockAt){ setMsg('请稍候，再按下「任务已完成」进行自动检查'); return; }
+      if(typeof window.checkForumTask_==='function') window.checkForumTask_();
+      else { closeOv(); G.forumTask=null; endTurn(); setMsg('任务完成！继续游戏'); }
     });
     regA('later',()=>{ closeOv(); G.frozen=99; if(!G.frozenAt) G.frozenAt=Date.now(); try{ if(typeof window.ensureFrozenMeta_==='function') window.ensureFrozenMeta_(); }catch(e){} updateBar();
+      try{ if(typeof window.saveV3State_==='function') window.saveV3State_(); }catch(e){}
       endTurn(); setMsg('任务待完成，完成后点「投骰」→「任务已完成」'); });
     showOv({cls:'fate',icon:'🎴',type:'🎴 命运卡',dice:diceStr,
       name:card.name,desc:card.desc,
       btns:[{lbl:'✅ 任务已完成，继续',k:'done',gold:true},{lbl:'稍后再来',k:'later'}]});
-    // 禁用「完成」按钮 10 秒
+    // 禁用「完成」按钮 10 秒（之后按下会自动检查论坛）
     var doneBtn=document.querySelector('#ov-btns .ov-btn.gold');
     if(doneBtn){ doneBtn.disabled=true; setTimeout(()=>{ doneBtn.disabled=false; },10000); }
   } else {
@@ -1927,6 +1931,48 @@ function applyFate(card){
 // ================================================================
 // FREEZE OVERLAY
 // ================================================================
+
+async function checkForumTask_(){
+  var ft = G.forumTask || {};
+  var type = ft.type || 'task_reply';
+  var need = Math.max(1, parseInt(ft.need,10) || (type==='task_citation'?1:3));
+  var uid = String(G.forumUid || (function(){ try{return localStorage.getItem('boardGameLoginUid_v1')||'';}catch(e){return '';} })() || '').trim();
+  if(!/^\d+$/.test(uid)){
+    if(typeof window.showV3Alert_==='function') await window.showV3Alert_('📡 论坛任务检查', '请先用论坛 UID 登入，才能检查论坛任务。');
+    return;
+  }
+  var startDate = (function(){
+    var d = new Date(ft.startedAt || Date.now());
+    var p=n=>String(n).padStart(2,'0');
+    return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate());
+  })();
+  var endDate = (function(){ var d=new Date(); var p=n=>String(n).padStart(2,'0'); return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()); })();
+  try{
+    if(typeof window.showV3Alert_==='function') window.showV3Alert_('📡 正在检查论坛任务', '正在读取新手保护区回复/被引用记录，请稍候…<br><span style="opacity:.75;font-size:12px">只检查任务，不会兑换骰子、不扣除未兑换次数</span>');
+    var slug = await fffGetUsername(uid);
+    var raw = await fffScrape(uid, slug, startDate, endDate);
+    var gotR = parseInt(raw.replies,10)||0;
+    var gotC = parseInt(raw.citations,10)||0;
+    var ok = type==='task_citation' ? (gotC >= need) : (gotR >= need);
+    var label = type==='task_citation' ? ('被引用 '+gotC+' / '+need) : ('新手保护区回复 '+gotR+' / '+need);
+    if(ok){
+      G.frozen = 0; G.frozenAt = 0; G.frozenForumBaseline = null; G.forumTask = null;
+      try{ if(typeof saveV3State_==='function') saveV3State_(); }catch(e){}
+      try{ closeOv(); }catch(e){}
+      try{ updateBar(); }catch(e){}
+      try{ setSp('p-avatar','happy'); }catch(e){}
+      G.pending=false; try{ updateDiceUI(); }catch(e){}
+      if(typeof window.showV3Alert_==='function') await window.showV3Alert_('✅ 论坛任务完成', label + '<br>已确认完成任务，可以继续游戏。');
+      setMsg('论坛任务已确认完成');
+    } else {
+      if(typeof window.showV3Alert_==='function') await window.showV3Alert_('📡 论坛任务检查', label + '<br>尚未达到任务要求。<br><span style="opacity:.75;font-size:12px">统计区间：'+startDate+' ~ '+endDate+'（新手保护区）；只检查不兑换骰子。</span>');
+    }
+  }catch(err){
+    console.error(err);
+    if(typeof window.showV3Alert_==='function') await window.showV3Alert_('❌ 论坛任务检查失败', String(err && err.message || err));
+  }
+}
+window.checkForumTask_ = checkForumTask_;
 function showFreezeOv(){
   var isTask=G.frozen>=99;
   document.getElementById('ov-card').className='ov-card freeze';
@@ -1939,16 +1985,23 @@ function showFreezeOv(){
   var btnsEl=document.getElementById('ov-btns');
   btnsEl.innerHTML='';
   if(isTask){
-    descEl.textContent='请先在论坛完成命运卡要求的任务，完成后点下方按钮继续。';
+    var ft = G.forumTask || {};
+    var need = Math.max(1, parseInt(ft.need,10) || (ft.type==='task_citation'?1:3));
+    var taskLabel = ft.desc || (ft.type==='task_citation' ? ('需被他人引用 '+need+' 次后方可继续游戏') : ('需在新手保护区完成 '+need+' 次有效回复后方可继续游戏'));
+    descEl.textContent = taskLabel + '（按下「任务已完成」会自动检查论坛记录，不会占用兑换骰子次数）';
     var b1=document.createElement('button');
     b1.className='ov-btn gold'; b1.textContent='✅ 任务已完成，继续';
     var remaining=_taskUnlockAt-Date.now();
     if(remaining>0){ b1.disabled=true; setTimeout(()=>{ b1.disabled=false; },remaining); }
     b1.onclick=()=>{
-      if(Date.now()<_taskUnlockAt){ setMsg('任务完成了吗？请确认后再按'); return; }
-      G.frozen=0; G.frozenAt=0; G.frozenForumBaseline=null; closeOv(); updateBar();
-      setSp('p-avatar','happy');
-      G.pending=false; updateDiceUI(); setMsg('任务完成！继续游戏'); };
+      if(Date.now()<_taskUnlockAt){ setMsg('请稍候，再按下「任务已完成」进行自动检查'); return; }
+      if(typeof window.checkForumTask_==='function') window.checkForumTask_();
+      else {
+        G.frozen=0; G.frozenAt=0; G.frozenForumBaseline=null; G.forumTask=null; closeOv(); updateBar();
+        setSp('p-avatar','happy'); G.pending=false; updateDiceUI(); setMsg('任务完成！继续游戏');
+        try{ if(typeof window.saveV3State_==='function') window.saveV3State_(); }catch(e){}
+      }
+    };
     btnsEl.appendChild(b1);
   } else {
     descEl.textContent='请消耗保暖符、5 回复或 1 被引用提前解冻。';

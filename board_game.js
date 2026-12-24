@@ -9,11 +9,11 @@
  * v3.10：成就名稱移除(高難度)備註；簽到成就最高30天；節操/羽毛增加多階段成就
  * v3.11：簽到成就追加14天
  * v3.12：追加5種成就系列（探索/存款/持幣/骰子收藏/綜合），獎勵含各面骰子、保暖符、平安符
- * v3.23：追加命運/機會/獎勵格觸發次數成就（各3階段）
+ * v3.24：追加命運/機會/獎勵格觸發次數成就（各3階段）
  */
 (function(){
   'use strict';
-  var BG_V3_VERSION = 'v3.23';
+  var BG_V3_VERSION = 'v3.24';
   var BG_ACTIVITY_SHEET = '大富翁返乡活跃度';
   var BG_LOGIN_UID_KEY = 'boardGameLoginUid_v1';
   var BG_LOGIN_ID_UID_MAP = 'boardGameIdUidMap_v1';
@@ -461,7 +461,8 @@
         frozen: G.frozen||0, frozenAt: G.frozenAt||0, frozenForumBaseline: G.frozenForumBaseline||null, pos: G.pos||0, dice: G.dice||{}, backpack: G.backpack||[],
         rewards: G.rewards||{seiso:0,feather:0}, rollCount: G.rollCount||0, moveCount: G.moveCount||0,
         pending: !!G.pending, autoRoll: !!G.autoRoll, effectSkip: !!G.effectSkip, autoUseItems: !!G.autoUseItems,
-        diceMult: G.diceMult||1
+        diceMult: G.diceMult||1,
+        forumTask: G.forumTask || null
       }));
     }catch(e){}
     if(typeof saveBoardV3ToGAS_ === 'function') saveBoardV3ToGAS_();
@@ -472,6 +473,7 @@
       if(!o) return;
       if(o.lap != null) G.lap = o.lap;
       if(o.forumRemainder) G.forumRemainder = o.forumRemainder;
+      if(o.forumTask) G.forumTask = o.forumTask; else G.forumTask = null;
       if(o.manualEarnedSnap) G.manualEarnedSnap = o.manualEarnedSnap;
       if(o.forumCreditedByDay && typeof o.forumCreditedByDay === 'object') G.forumCreditedByDay = o.forumCreditedByDay;
       if(o.medals) G.medals = Object.assign(G.medals, o.medals);
@@ -616,14 +618,15 @@
         return;
       }
     }
-    G.forumRemainder.replies = Math.max(0, availR - useR);
-    G.forumRemainder.citations = Math.max(0, availC - useC);
+    var _calc = calcForumDice_(useR, useC);
+    G.forumRemainder.replies = Math.max(0, availR - useR) + _calc.remR;
+    G.forumRemainder.citations = Math.max(0, availC - useC) + _calc.remC;
     applyDiceFromForum_(useR, useC);
     updateForumRemainderUI_();
     fffRefreshRemainderBox_();
     try{ if(typeof saveV3State_==='function') saveV3State_(); }catch(e){}
     try{ if(typeof syncBackpack==='function') syncBackpack(); }catch(e){}
-    if(typeof window.showV3Alert_==='function') window.showV3Alert_('🎁 兑换完成', '已兑换未兑换库存：回复 <b>' + useR + '</b> / 被引用 <b>' + useC + '</b><br>剩余未兑换：回复 <b>' + (G.forumRemainder.replies||0) + '</b> / 被引用 <b>' + (G.forumRemainder.citations||0) + '</b>');
+    if(typeof window.showV3Alert_==='function') window.showV3Alert_('🎁 兑换完成', '已兑换：回复 <b>' + _calc.usedR + '</b> / 被引用 <b>' + _calc.usedC + '</b><br>剩余未兑换（不足兌換/未選）：回复 <b>' + (G.forumRemainder.replies||0) + '</b> / 被引用 <b>' + (G.forumRemainder.citations||0) + '</b>');
   };
 
   var _origFffOpen = fffOpenModal;
@@ -716,23 +719,35 @@
   };
   window.fffDoFetch = fffDoFetch;
 
-  function applyDiceFromForum_(netR, netC){
+  function calcForumDice_(netR, netC){
     var res = { 4: 0, 6: 0, 8: 0, 10: 0, 12: 0 };
-    CONFIG.exchanges.forEach(function(ex){
+    var usedR = 0, usedC = 0;
+    (CONFIG.exchanges || []).forEach(function(ex){
       var amt = ex.source === 'replies' ? netR : netC;
       if(amt <= 0 || ex.amount <= 0) return;
-      var n = Math.floor(amt / ex.amount) * ex.dice_count;
+      var units = Math.floor(amt / ex.amount);
+      var n = units * ex.dice_count;
+      var consumed = units * ex.amount;
+      if(ex.source === 'replies') usedR = Math.max(usedR, consumed);
+      else usedC = Math.max(usedC, consumed);
       if(ex.sign === '+') res[ex.dice_type] = (res[ex.dice_type] || 0) + n;
     });
+    return { res:res, usedR:usedR, usedC:usedC, remR:Math.max(0, (parseInt(netR,10)||0) - usedR), remC:Math.max(0, (parseInt(netC,10)||0) - usedC) };
+  }
+
+  function applyDiceFromForum_(netR, netC){
+    var calc = calcForumDice_(netR, netC);
+    var res = calc.res;
     if(_fffIsUpdate){
       [4, 6, 8, 10, 12].forEach(function(t){ G.dice[t] = (G.dice[t] || 0) + (res[t] || 0); });
       updateDiceUI(); saveBalance();
-      setMsg('论坛更新：+' + netR + ' 回复 / +' + netC + ' 被引用 已兑换骰子');
+      setMsg('论坛兑换：使用 ' + calc.usedR + ' 回复 / ' + calc.usedC + ' 被引用，剩余未兑换 ' + calc.remR + ' 回复 / ' + calc.remC + ' 被引用');
     }else{
-      document.getElementById('inp-replies').value = netR;
-      document.getElementById('inp-citations').value = netC;
+      document.getElementById('inp-replies').value = calc.usedR;
+      document.getElementById('inp-citations').value = calc.usedC;
       calcDice();
     }
+    return calc;
   }
 
   fffConfirm = function(){
@@ -748,12 +763,14 @@
         useR = Math.min(availR, Math.max(0, parseInt((document.getElementById('fff-partial-r') || {}).value, 10) || 0));
         useC = Math.min(availC, Math.max(0, parseInt((document.getElementById('fff-partial-c') || {}).value, 10) || 0));
       }
-      // 未兑换库存 + 本次新增 合并成一个池；未使用部分保留为未兑换
-      G.forumRemainder.replies = Math.max(0, availR - useR);
-      G.forumRemainder.citations = Math.max(0, availC - useC);
+      // 未兑换库存 + 本次新增 合并成一个池；可兌換部分兌換成骰子，不足兌換的餘數保留為未兌換
+      var _calc = calcForumDice_(useR, useC);
+      G.forumRemainder.replies = Math.max(0, availR - useR) + _calc.remR;
+      G.forumRemainder.citations = Math.max(0, availC - useC) + _calc.remC;
       updateForumRemainderUI_();
       window._fffPendingRedeem = false;
       window._fffRedeemChoice = null;
+      window._fffLastRedeemCalc = _calc;
     }
       G.forumCreditedByDay = G.forumCreditedByDay || {};
       Object.keys(r.byDay || {}).forEach(function(d){
@@ -770,7 +787,18 @@
       reply_count: useR, citation_count: useC,
       startDate: r.startDate, endDate: r.endDate
     });
-    applyDiceFromForum_(useR, useC);
+    var _calc2 = window._fffLastRedeemCalc || calcForumDice_(useR, useC);
+    window._fffLastRedeemCalc = null;
+    // 套用骰子（只用可兌換的整數部分）
+    if(_fffIsUpdate){
+      [4,6,8,10,12].forEach(function(t){ G.dice[t] = (G.dice[t] || 0) + ((_calc2.res||{})[t] || 0); });
+      updateDiceUI(); saveBalance();
+      setMsg('论坛兑换：使用 ' + _calc2.usedR + ' 回复 / ' + _calc2.usedC + ' 被引用，剩余未兑换 ' + (G.forumRemainder.replies||0) + ' 回复 / ' + (G.forumRemainder.citations||0) + ' 被引用');
+    }else{
+      var _ir=document.getElementById('inp-replies'); if(_ir) _ir.value = _calc2.usedR;
+      var _ic=document.getElementById('inp-citations'); if(_ic) _ic.value = _calc2.usedC;
+      calcDice();
+    }
     saveV3State_();
     updateForumRemainderUI_();
   };
@@ -2653,7 +2681,7 @@
   window.__mergeMGPortableData = mergeMGPortableData_;
   window.MG = MG;
 
-  console.log('MG v3.23 loaded');
+  console.log('MG v3.24 loaded');
 })();
 
 
