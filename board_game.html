@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>大富翁走格子 v3.29 - SSTM</title>
+<title>大富翁走格子 v3.30 - SSTM</title>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -274,8 +274,9 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 
 /* ===== FORUM FETCH ===== */
 .fff-modal{display:none;position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.85);align-items:center;justify-content:center}
-.fff-box{background:#1a1a2e;border:1px solid #555;border-radius:12px;padding:24px;width:90%;max-width:380px;text-align:center}
+.fff-box{background:#1a1a2e;border:1px solid #555;border-radius:12px;padding:24px;width:90%;max-width:420px;text-align:center;max-height:88vh;overflow-y:auto;box-sizing:border-box}
 .fff-box h3{color:#FFD93D;margin:0 0 16px;font-size:1.1rem}
+#fff-modal,#fff-result{overflow-y:auto;padding:16px 0;box-sizing:border-box}
 .fff-row{display:flex;align-items:center;gap:8px;margin-bottom:12px}
 .fff-row label{min-width:72px;font-size:.85rem;color:rgba(255,255,255,.8);text-align:left;flex-shrink:0}
 .fff-inp{flex:1;padding:8px 10px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.3);border-radius:6px;color:#fff;font-size:.9rem;outline:none}
@@ -441,7 +442,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 <!-- ===== SCREEN 1: ID ===== -->
 <div id="screen-id" class="screen active">
   <div class="glass-card">
-    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.29</span></h2>
+    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.30</span></h2>
     <p>输入论坛 ID 与 UID 开始游戏</p>
     <input id="inp-id" class="inp" type="text" placeholder="论坛 ID" maxlength="50"
       onkeydown="if(event.key==='Enter')s1Confirm()">
@@ -496,7 +497,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 
 <!-- ===== SCREEN 3: MAIN ===== -->
 <div id="screen-main" class="screen">
-  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.29</span></h1>
+  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.30</span></h1>
 
   <div id="player-bar">
     <div id="p-avatar"></div>
@@ -574,7 +575,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
     <div class="ctrl-sep"></div>
     <div class="ctrl-util-row">
       <button class="dbtn util-btn" onclick="fffOpenModal(true)">📡 更新</button>
-      <button class="dbtn util-btn" onclick="fffOpenModal(true); setTimeout(function(){ try{ fffToggleRemainderPartial_(); var b=document.getElementById('fff-remainder-partial'); if(b) b.style.display='block'; }catch(e){} },60);">🎁 兑换</button>
+      <button class="dbtn util-btn" onclick="fffOpenModal(true); setTimeout(function(){ try{ var box=document.getElementById('fff-remainder-box'); if(box) box.open=true; fffToggleRemainderPartial_(); var b=document.getElementById('fff-remainder-partial'); if(b) b.style.display='block'; }catch(e){} },60);">🎁 兑换</button>
       <button class="dbtn util-btn" onclick="typeof downloadBGSaveWithIntro_==='function'?downloadBGSaveWithIntro_():downloadBGSave_()">📥 存档</button>
       <button class="dbtn util-btn" onclick="typeof importBGSaveWithIntro_==='function'?importBGSaveWithIntro_():importGameSaveData_()">📤 读档</button>
     </div>
@@ -2565,14 +2566,14 @@ async function fffCheckQuote(cid,tid,uid,cache){
   cache.set('q_'+cid,false);return false;
 }
 
-async function fffScrape(uid,slug,startDate,endDate){
+async function fffScrape(uid,slug,startDate,endDate,startTsMs){
   const RE=/forum\/32[-\/]/;
   let replies=0;const citedIds=new Set();
   const byDay={};
   function addDay(dateStr,type){if(!byDay[dateStr])byDay[dateStr]={replies:0,citations:0};byDay[dateStr][type]++;}
   function dayStrFromTs(ts){ const _d8=new Date(ts+8*3600000); return _d8.getUTCFullYear()+'-'+String(_d8.getUTCMonth()+1).padStart(2,'0')+'-'+String(_d8.getUTCDate()).padStart(2,'0'); }
-  // 日期區間以 UTC+8 為準
-  const sTs=startDate? (new Date(startDate+'T00:00:00+08:00').getTime()) : 0;
+  // 日期區間以 UTC+8 為準；若有 startTsMs（凍結起點時間）則以實際時間為下限
+  const sTs=(startTsMs && !isNaN(Number(startTsMs))) ? Number(startTsMs) : (startDate? (new Date(startDate+'T00:00:00+08:00').getTime()) : 0);
   const eTs=endDate? (new Date(endDate+'T23:59:59+08:00').getTime()) : Date.now();
   let page=1,done=false;
   const cache=fffLoadCC(uid),pi=fffLoadPI(slug);
@@ -3076,19 +3077,21 @@ window.__applyPortableSaveData=async function(data){
       <div class="fff-row"><label>结束日期</label><input id="fff-date-end" class="fff-inp" type="date" value=""></div>
     </div>
     <div id="fff-date-hint" style="font-size:.78rem;color:#bbb;text-align:center;margin:2px 0 10px;line-height:1.6"></div>
-    <div id="fff-remainder-box" style="margin-top:14px;padding-top:14px;border-top:1px solid rgba(255,255,255,.12);text-align:left">
-      <div style="font-size:.85rem;color:#7CFC90;margin-bottom:8px;text-align:center">🎁 未兑换库存（可直接兑换）</div>
-      <div id="fff-remainder-info" style="font-size:.9rem;color:#ddd;text-align:center;line-height:1.8;margin-bottom:8px">回复 0 / 被引用 0</div>
-      <div id="fff-remainder-partial" style="display:none;margin-bottom:8px">
-        <div class="fff-row"><label>兑换回复</label><input id="fff-rem-r" class="fff-inp" type="number" min="0" value="0"></div>
-        <div class="fff-row"><label>兑换被引用</label><input id="fff-rem-c" class="fff-inp" type="number" min="0" value="0"></div>
-        <button type="button" class="fff-btn" style="width:100%;margin-top:8px" onclick="fffRedeemStoredRemainder_('partial')">确认兑换未兑换库存</button>
+    <details id="fff-remainder-box" open style="margin-top:14px;padding-top:14px;border-top:1px solid rgba(255,255,255,.12);text-align:left">
+      <summary style="font-size:.85rem;color:#7CFC90;margin-bottom:8px;text-align:center;cursor:pointer;list-style:none">🎁 未兑换库存（可直接兑换）<span style="opacity:.7;font-size:.75rem">（点击展开/折叠）</span></summary>
+      <div style="margin-top:8px">
+        <div id="fff-remainder-info" style="font-size:.9rem;color:#ddd;text-align:center;line-height:1.8;margin-bottom:8px">回复 0 / 被引用 0</div>
+        <div id="fff-remainder-partial" style="display:none;margin-bottom:8px">
+          <div class="fff-row"><label>兑换回复</label><input id="fff-rem-r" class="fff-inp" type="number" min="0" value="0"></div>
+          <div class="fff-row"><label>兑换被引用</label><input id="fff-rem-c" class="fff-inp" type="number" min="0" value="0"></div>
+          <button type="button" class="fff-btn" style="width:100%;margin-top:8px" onclick="fffRedeemStoredRemainder_('partial')">确认兑换未兑换库存</button>
+        </div>
+        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+          <button type="button" class="fff-btn" onclick="fffRedeemStoredRemainder_('all')">全部兑换未兑换</button>
+          <button type="button" class="fff-btn-sub" onclick="fffToggleRemainderPartial_()">部分兑换</button>
+        </div>
       </div>
-      <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
-        <button type="button" class="fff-btn" onclick="fffRedeemStoredRemainder_('all')">全部兑换未兑换</button>
-        <button type="button" class="fff-btn-sub" onclick="fffToggleRemainderPartial_()">部分兑换</button>
-      </div>
-    </div>
+    </details>
     <details class="fff-manual-block" style="margin-top:14px;padding-top:14px;border-top:1px solid rgba(255,255,255,.12);text-align:left">
       <summary style="font-size:.85rem;color:#FFD93D;cursor:pointer;text-align:center;list-style:none">📝 手动填写（不爬论坛时）<span style="opacity:.7;font-size:.75rem">（点击展开）</span></summary>
       <div style="margin-top:10px">

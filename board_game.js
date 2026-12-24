@@ -9,11 +9,11 @@
  * v3.10：成就名稱移除(高難度)備註；簽到成就最高30天；節操/羽毛增加多階段成就
  * v3.11：簽到成就追加14天
  * v3.12：追加5種成就系列（探索/存款/持幣/骰子收藏/綜合），獎勵含各面骰子、保暖符、平安符
- * v3.29：追加命運/機會/獎勵格觸發次數成就（各3階段）
+ * v3.30：追加命運/機會/獎勵格觸發次數成就（各3階段）
  */
 (function(){
   'use strict';
-  var BG_V3_VERSION = 'v3.29';
+  var BG_V3_VERSION = 'v3.30';
   var BG_ACTIVITY_SHEET = '大富翁返乡活跃度';
   var BG_LOGIN_UID_KEY = 'boardGameLoginUid_v1';
   var BG_LOGIN_ID_UID_MAP = 'boardGameIdUidMap_v1';
@@ -889,7 +889,7 @@
       try{ if(typeof fffOpenLoading==='function') fffOpenLoading(); }catch(e){}
       try{ if(typeof fffSetStatus==='function') fffSetStatus('正在抓取论坛记录（冻结解冻用）… 统计起点：'+startDate); }catch(e){}
       var slug = await fffGetUsername(uid);
-      var raw = await fffScrape(uid, slug, startDate, endDate);
+      var raw = await fffScrape(uid, slug, startDate, endDate, (G.frozenAt||0));
       try{ if(typeof fffCloseLoading==='function') fffCloseLoading(); }catch(e){}
       var totalR = parseInt(raw.replies,10)||0;
       var totalC = parseInt(raw.citations,10)||0;
@@ -930,20 +930,25 @@
             G.frozenForumBaseline.fromDate = startDate;
             G.frozenForumBaseline.lastFetchAt = Date.now();
             G.frozenForumBaseline.baselineReady = true;
-            // 直接把本次抓到的算作新增
+            try{ if(typeof saveV3State_==='function') saveV3State_(); }catch(e){}
+            try{ if(typeof window.closeV3Alert_==='function') window.closeV3Alert_(); }catch(e){}
             var addR2 = Math.max(0, totalR);
             var addC2 = Math.max(0, totalC);
-            G.forumRemainder = G.forumRemainder || {replies:0,citations:0};
-            G.forumRemainder.replies = (parseInt(G.forumRemainder.replies,10)||0) + addR2;
-            G.forumRemainder.citations = (parseInt(G.forumRemainder.citations,10)||0) + addC2;
-            G.frozenForumBaseline.creditedR = addR2;
-            G.frozenForumBaseline.creditedC = addC2;
-            try{ if(typeof updateForumRemainderUI_==='function') updateForumRemainderUI_(); }catch(e){}
-            try{ if(typeof saveV3State_==='function') saveV3State_(); }catch(e){}
-            try{ if(typeof syncBackpack==='function') syncBackpack(); }catch(e){}
-            try{ if(typeof window.closeV3Alert_==='function') window.closeV3Alert_(); }catch(e){}
-            if(typeof window.showV3Alert_==='function') window.showV3Alert_('📡 已计入解冻进度', '已将本次抓到的数量算作冻结后新增：回复 <b>'+addR2+'</b> / 被引用 <b>'+addC2+'</b><br>当前可用：回复 <b>'+(G.forumRemainder.replies||0)+'</b> / 被引用 <b>'+(G.forumRemainder.citations||0)+'</b>');
-            try{ showFreezeOv(); }catch(e){}
+            var msg2 = '已將本次抓到的數量視為凍結後新增：回覆 <b>'+addR2+'</b> / 被引用 <b>'+addC2+'</b><br><span style="opacity:.75;font-size:12px">僅用於確認解凍，不會加入未兌換庫存。</span>';
+            var extra2='';
+            if(addR2>=5) extra2 += '<div style="margin-top:8px"><button id="bg-frz-unfreeze-r" style="padding:8px 10px;border-radius:8px;border:0;cursor:pointer;background:#2e7d32;color:#fff">確認解凍（消耗 5 回覆）</button></div>';
+            if(addC2>=1) extra2 += '<div style="margin-top:8px"><button id="bg-frz-unfreeze-c" style="padding:8px 10px;border-radius:8px;border:0;cursor:pointer;background:#2e7d32;color:#fff">確認解凍（消耗 1 被引用）</button></div>';
+            extra2 += '<br><div style="margin-top:8px;opacity:.85;font-size:12px">如果系統抓不到但你確定有回覆/被引用，可手動解除一次凍結（不會贈送回覆/被引用數）。</div>'
+              + '<div style="margin-top:8px"><button id="bg-frz-force-count" style="padding:8px 10px;border-radius:8px;border:0;cursor:pointer;background:#ef6c00;color:#fff">已经有回复但系统抓取不到(解除解冻一次)</button></div>';
+            if(typeof window.showV3Alert_==='function') window.showV3Alert_('📡 已確認凍結後資料', msg2 + extra2);
+            setTimeout(function(){
+              var br=document.getElementById('bg-frz-unfreeze-r');
+              if(br) br.onclick=function(){ if(addR2<5) return; G.frozen=Math.max(0,(parseInt(G.frozen,10)||0)-1); G.frozenForumBaseline.creditedR=(parseInt(G.frozenForumBaseline.creditedR,10)||0)+5; try{ if(typeof saveV3State_==='function') saveV3State_(); }catch(e){} try{ if(typeof window.closeV3Alert_==='function') window.closeV3Alert_(); }catch(e){} try{ afterUnfreeze_('已確認回覆達標，解凍一次（未加入未兌換庫存），剩餘凍結 '+G.frozen+' 回'); }catch(e){ try{ showFreezeOv(); }catch(e2){} } };
+              var bc=document.getElementById('bg-frz-unfreeze-c');
+              if(bc) bc.onclick=function(){ if(addC2<1) return; G.frozen=Math.max(0,(parseInt(G.frozen,10)||0)-1); G.frozenForumBaseline.creditedC=(parseInt(G.frozenForumBaseline.creditedC,10)||0)+1; try{ if(typeof saveV3State_==='function') saveV3State_(); }catch(e){} try{ if(typeof window.closeV3Alert_==='function') window.closeV3Alert_(); }catch(e){} try{ afterUnfreeze_('已確認被引用達標，解凍一次（未加入未兌換庫存），剩餘凍結 '+G.frozen+' 回'); }catch(e){ try{ showFreezeOv(); }catch(e2){} } };
+              var btn=document.getElementById('bg-frz-force-count');
+              if(btn) btn.onclick=function(){ G.frozen=Math.max(0,(parseInt(G.frozen,10)||0)-1); try{ if(typeof saveV3State_==='function') saveV3State_(); }catch(e){} try{ if(typeof window.closeV3Alert_==='function') window.closeV3Alert_(); }catch(e){} try{ afterUnfreeze_('已手動解除凍結一次（未贈送回覆/被引用數），剩餘凍結 '+G.frozen+' 回'); }catch(e){ try{ showFreezeOv(); }catch(e2){} } };
+            },50);
           };
         }, 50);
         return;
@@ -951,33 +956,54 @@
 
       var baseR = parseInt(G.frozenForumBaseline.baselineR,10)||0;
       var baseC = parseInt(G.frozenForumBaseline.baselineC,10)||0;
-      var creditedR = parseInt(G.frozenForumBaseline.creditedR,10)||0;
-      var creditedC = parseInt(G.frozenForumBaseline.creditedC,10)||0;
       var availR = Math.max(0, totalR - baseR);
       var availC = Math.max(0, totalC - baseC);
-      var addR = Math.max(0, availR - creditedR);
-      var addC = Math.max(0, availC - creditedC);
-      G.forumRemainder = G.forumRemainder || {replies:0,citations:0};
-      G.forumRemainder.replies = (parseInt(G.forumRemainder.replies,10)||0) + addR;
-      G.forumRemainder.citations = (parseInt(G.forumRemainder.citations,10)||0) + addC;
-      G.frozenForumBaseline.creditedR = availR;
-      G.frozenForumBaseline.creditedC = availC;
       G.frozenForumBaseline.fromDate = startDate;
       G.frozenForumBaseline.lastFetchAt = Date.now();
-      try{ if(typeof updateForumRemainderUI_==='function') updateForumRemainderUI_(); }catch(e){}
       try{ if(typeof saveV3State_==='function') saveV3State_(); }catch(e){}
-      try{ if(typeof syncBackpack==='function') syncBackpack(); }catch(e){}
       try{ if(typeof window.closeV3Alert_==='function') window.closeV3Alert_(); }catch(e){}
-      var msg = '抓取完成（'+startDate+' ~ '+endDate+'）<br>冻结后新增：回复 <b>'+availR+'</b> / 被引用 <b>'+availC+'</b><br>本次新计入：回复 <b>'+addR+'</b> / 被引用 <b>'+addC+'</b><br>当前可用：回复 <b>'+(G.forumRemainder.replies||0)+'</b> / 被引用 <b>'+(G.forumRemainder.citations||0)+'</b>';
-      var extra = '<br><span style="opacity:.75;font-size:12px">可点击「消耗 5 回复解冻」或「消耗 1 被引用解冻」</span>';
+      var msg = '抓取完成（'+startDate+' ~ '+endDate+'）<br>冻结后新增：回复 <b>'+availR+'</b> / 被引用 <b>'+availC+'</b><br><span style="opacity:.75;font-size:12px">仅用于確認解凍，不會加入未兌換庫存。</span>';
+      var extra = '';
+      if(availR >= 5){
+        extra += '<div style="margin-top:8px"><button id="bg-frz-unfreeze-r" style="padding:8px 10px;border-radius:8px;border:0;cursor:pointer;background:#2e7d32;color:#fff">確認解凍（消耗 5 回覆）</button></div>';
+      }
+      if(availC >= 1){
+        extra += '<div style="margin-top:8px"><button id="bg-frz-unfreeze-c" style="padding:8px 10px;border-radius:8px;border:0;cursor:pointer;background:#2e7d32;color:#fff">確認解凍（消耗 1 被引用）</button></div>';
+      }
+      if(!(availR >= 5 || availC >= 1)){
+        extra += '<br><span style="opacity:.75;font-size:12px">目前數量不足解凍（需 5 回覆或 1 被引用）。</span>';
+      }
       extra += '<br><div style="margin-top:8px;opacity:.85;font-size:12px">如果你確定已經有回覆/被引用，但系統抓取不到，可使用下方按鈕手動解除一次凍結（不會贈送回覆數/被引用數）。</div>'
         + '<div style="margin-top:8px"><button id="bg-frz-force-count" style="padding:8px 10px;border-radius:8px;border:0;cursor:pointer;background:#ef6c00;color:#fff">已经有回复但系统抓取不到(解除解冻一次)</button></div>';
       if(typeof window.showV3Alert_==='function') window.showV3Alert_('📡 抓取完成', msg + extra);
       setTimeout(function(){
+        var br=document.getElementById('bg-frz-unfreeze-r');
+        if(br) br.onclick=function(){
+          if(availR < 5) return;
+          G.frozen = Math.max(0, (parseInt(G.frozen,10)||0) - 1);
+          G.frozenForumBaseline = G.frozenForumBaseline || {};
+          G.frozenForumBaseline.creditedR = (parseInt(G.frozenForumBaseline.creditedR,10)||0) + 5;
+          G.frozenForumBaseline.lastFetchAt = Date.now();
+          try{ if(typeof saveV3State_==='function') saveV3State_(); }catch(e){}
+          try{ if(typeof window.closeV3Alert_==='function') window.closeV3Alert_(); }catch(e){}
+          try{ afterUnfreeze_('已確認回覆達標，解凍一次（未加入未兌換庫存），剩餘凍結 ' + G.frozen + ' 回'); }catch(e){ try{ showFreezeOv(); }catch(e2){} }
+        };
+        var bc=document.getElementById('bg-frz-unfreeze-c');
+        if(bc) bc.onclick=function(){
+          if(availC < 1) return;
+          G.frozen = Math.max(0, (parseInt(G.frozen,10)||0) - 1);
+          G.frozenForumBaseline = G.frozenForumBaseline || {};
+          G.frozenForumBaseline.creditedC = (parseInt(G.frozenForumBaseline.creditedC,10)||0) + 1;
+          G.frozenForumBaseline.lastFetchAt = Date.now();
+          try{ if(typeof saveV3State_==='function') saveV3State_(); }catch(e){}
+          try{ if(typeof window.closeV3Alert_==='function') window.closeV3Alert_(); }catch(e){}
+          try{ afterUnfreeze_('已確認被引用達標，解凍一次（未加入未兌換庫存），剩餘凍結 ' + G.frozen + ' 回'); }catch(e){ try{ showFreezeOv(); }catch(e2){} }
+        };
         var btn=document.getElementById('bg-frz-force-count');
         if(btn) btn.onclick=function(){
           // 不贈送回覆/被引用數；僅手動解除一次凍結
           G.frozen = Math.max(0, (parseInt(G.frozen,10)||0) - 1);
+          try{ if(typeof saveV3State_==='function') saveV3State_(); }catch(e){}
           try{ if(typeof window.closeV3Alert_==='function') window.closeV3Alert_(); }catch(e){}
           try{ afterUnfreeze_('已手動解除凍結一次（未贈送回覆/被引用數），剩餘凍結 ' + G.frozen + ' 回'); }catch(e){ try{ showFreezeOv(); }catch(e2){} }
         };
@@ -2653,7 +2679,7 @@
   window.__mergeMGPortableData = mergeMGPortableData_;
   window.MG = MG;
 
-  console.log('MG v3.29 loaded');
+  console.log('MG v3.30 loaded');
 })();
 
 
