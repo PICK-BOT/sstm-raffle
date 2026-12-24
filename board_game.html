@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>大富翁走格子 v3.24 - SSTM</title>
+<title>大富翁走格子 v3.25 - SSTM</title>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -441,7 +441,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 <!-- ===== SCREEN 1: ID ===== -->
 <div id="screen-id" class="screen active">
   <div class="glass-card">
-    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.24</span></h2>
+    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.25</span></h2>
     <p>输入论坛 ID 与 UID 开始游戏</p>
     <input id="inp-id" class="inp" type="text" placeholder="论坛 ID" maxlength="50"
       onkeydown="if(event.key==='Enter')s1Confirm()">
@@ -496,7 +496,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 
 <!-- ===== SCREEN 3: MAIN ===== -->
 <div id="screen-main" class="screen">
-  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.24</span></h1>
+  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.25</span></h1>
 
   <div id="player-bar">
     <div id="p-avatar"></div>
@@ -2420,7 +2420,7 @@ function fffOpenResult(html,btnTxt){
   document.getElementById('fff-result').style.display='flex';
 }
 function fffCloseResult(){document.getElementById('fff-result').style.display='none';}
-function fffCancelResult(){fffCloseResult();}
+function fffCancelResult(){ window._fffRedeemChoice='none'; window._fffPendingRedeem=true; fffConfirm(); }
 function fffLoadCC(uid){try{return new Map(Object.entries(JSON.parse(localStorage.getItem('fff_cc_'+uid)||'{}')))}catch(e){return new Map();}}
 function fffSaveCC(uid,map){try{localStorage.setItem('fff_cc_'+uid,JSON.stringify(Object.fromEntries(map)));}catch(e){}}
 function fffLoadPI(slug){try{return JSON.parse(localStorage.getItem('fff_pi_'+slug)||'{}')}catch(e){return {};}}
@@ -3024,7 +3024,7 @@ window.__applyPortableSaveData=async function(data){
     </div>
     <div style="display:flex;gap:10px;justify-content:center">
       <button id="fff-confirm-btn" class="fff-btn" onclick="fffConfirm()" style="display:none">确认</button>
-      <button class="fff-btn-sub" onclick="fffCancelResult()">取消</button>
+      <button class="fff-btn-sub" onclick="fffCancelResult()">不要兑换</button>
     </div>
   </div>
 </div>

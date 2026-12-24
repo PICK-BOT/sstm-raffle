@@ -9,11 +9,11 @@
  * v3.10：成就名稱移除(高難度)備註；簽到成就最高30天；節操/羽毛增加多階段成就
  * v3.11：簽到成就追加14天
  * v3.12：追加5種成就系列（探索/存款/持幣/骰子收藏/綜合），獎勵含各面骰子、保暖符、平安符
- * v3.24：追加命運/機會/獎勵格觸發次數成就（各3階段）
+ * v3.25：追加命運/機會/獎勵格觸發次數成就（各3階段）
  */
 (function(){
   'use strict';
-  var BG_V3_VERSION = 'v3.24';
+  var BG_V3_VERSION = 'v3.25';
   var BG_ACTIVITY_SHEET = '大富翁返乡活跃度';
   var BG_LOGIN_UID_KEY = 'boardGameLoginUid_v1';
   var BG_LOGIN_ID_UID_MAP = 'boardGameIdUidMap_v1';
@@ -759,7 +759,9 @@
     var useR = availR, useC = availC;
     if(window._fffPendingRedeem){
       var choice = window._fffRedeemChoice || 'all';
-      if(choice === 'partial'){
+      if(choice === 'none'){
+        useR = 0; useC = 0;
+      } else if(choice === 'partial'){
         useR = Math.min(availR, Math.max(0, parseInt((document.getElementById('fff-partial-r') || {}).value, 10) || 0));
         useC = Math.min(availC, Math.max(0, parseInt((document.getElementById('fff-partial-c') || {}).value, 10) || 0));
       }
@@ -2681,7 +2683,7 @@
   window.__mergeMGPortableData = mergeMGPortableData_;
   window.MG = MG;
 
-  console.log('MG v3.24 loaded');
+  console.log('MG v3.25 loaded');
 })();
 
 
