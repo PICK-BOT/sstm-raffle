@@ -2534,24 +2534,17 @@ async function fffGetUsername(uid){
   throw new Error('无法获取用户名，请确认 UID 是否正确');
 }
 async function fffCheckQuote(cid,tid,uid,cache){
-  if(cache.has(cid))return cache.get(cid);
-  const url='https://sstm.moe/?app=core&module=system&controller=content&do=find&content_class=forums_Topic&content_id='+tid+'&content_commentid='+cid;
-  try{
-    const html=await fffProxyGet(url);
-    if(!/forum\/32[-\/]/.test(html)){cache.set(cid,false);return false;}
-    const doc=new DOMParser().parseFromString(html,'text/html');
-    const el=doc.querySelector('article#elComment_'+cid);
-    if(!el){cache.set(cid,false);return false;}
-    const qs=el.querySelectorAll('.ipsQuote[data-ipsquote-userid="'+uid+'"]');
-    const res=Array.from(qs).some(q=>!q.parentElement.closest('.ipsQuote'));
-    cache.set(cid,res);return res;
-  }catch(e){cache.set(cid,false);return false;}
+  // legacy helper kept (no longer used for citation definition)
+  if(cache.has('q_'+cid))return cache.get('q_'+cid);
+  cache.set('q_'+cid,false);return false;
 }
+
 async function fffScrape(uid,slug,startDate,endDate){
   const RE=/forum\/32[-\/]/;
   let replies=0;const citedIds=new Set();
   const byDay={};
   function addDay(dateStr,type){if(!byDay[dateStr])byDay[dateStr]={replies:0,citations:0};byDay[dateStr][type]++;}
+  function dayStrFromTs(ts){ const _d8=new Date(ts+8*3600000); return _d8.getUTCFullYear()+'-'+String(_d8.getUTCMonth()+1).padStart(2,'0')+'-'+String(_d8.getUTCDate()).padStart(2,'0'); }
   // 日期區間以 UTC+8 為準
   const sTs=startDate? (new Date(startDate+'T00:00:00+08:00').getTime()) : 0;
   const eTs=endDate? (new Date(endDate+'T23:59:59+08:00').getTime()) : Date.now();
@@ -2559,6 +2552,7 @@ async function fffScrape(uid,slug,startDate,endDate){
   const cache=fffLoadCC(uid),pi=fffLoadPI(slug);
   const ips=Object.keys(pi).map(Number).sort((a,b)=>a-b);
   for(const pp of ips){if(new Date(pi[pp]).getTime()>eTs)page=pp;else break;}
+  const myPostAnchors=[];
   while(!done){
     fffSetStatus('正在读取第 '+page+' 页（回复:'+replies+' 被引用:'+citedIds.size+'）...');
     const url=page===1
@@ -2570,7 +2564,7 @@ async function fffScrape(uid,slug,startDate,endDate){
     if(!items.length)break;
     const ft=doc.querySelector('ol.cProfileContent > li time[datetime]');
     if(ft){pi[page]=ft.getAttribute('datetime');fffSavePI(slug,pi);}
-    let foundInRange=false;const toCheck=[];
+    let foundInRange=false;
     for(const item of items){
       const te=item.querySelector('time[datetime]');if(!te)continue;
       const ts=new Date(te.getAttribute('datetime')).getTime();
@@ -2578,34 +2572,70 @@ async function fffScrape(uid,slug,startDate,endDate){
       if(ts<sTs){done=true;break;}
       foundInRange=true;
       const fa=item.querySelector('p.ipsType_light a[href]');
-      if(!fa||!RE.test(fa.getAttribute('href')||''))continue;
-      const _d8=new Date(ts+8*3600000); const dateStr=_d8.getUTCFullYear()+'-'+String(_d8.getUTCMonth()+1).padStart(2,'0')+'-'+String(_d8.getUTCDate()).padStart(2,'0');
+      const fh=fa?(fa.getAttribute('href')||''):'';
+      if(!RE.test(fh))continue;
+      const dateStr=dayStrFromTs(ts);
       replies++;
       addDay(dateStr,'replies');
-      const bq=item.querySelector('.ipsQuote');if(!bq)continue;
-      const c2=bq.getAttribute('data-ipsquote-contentcommentid');
-      const t2=bq.getAttribute('data-ipsquote-contentid');
-      if(c2&&t2)toCheck.push({cid:c2,tid:t2,dateStr});
+      // 被引用：從我的貼文回推，找「別人引用我」的回覆（以對方回覆時間計日）
+      const art=item.querySelector('article[id^="elComment_"]');
+      const rowId=item.getAttribute('data-rowid')||'';
+      const cid=(art && art.id ? art.id.replace('elComment_','') : rowId) || '';
+      const tidm=fh.match(/topic\/(\d+)/);
+      const tid=tidm?tidm[1]:'';
+      if(cid && tid) myPostAnchors.push({cid,tid});
     }
-    if(toCheck.length){
-      const BATCH=5;
-      for(let i=0;i<toCheck.length;i+=BATCH){
-        const batch=toCheck.slice(i,i+BATCH);
-        fffSetStatus('第'+page+'页验证引用 '+(i+1)+'–'+Math.min(i+BATCH,toCheck.length)+'/'+toCheck.length+'（被引用:'+citedIds.size+'）...');
-        const results=await Promise.all(batch.map(x=>fffCheckQuote(x.cid,x.tid,uid,cache)));
-        batch.forEach((x,j)=>{if(results[j]){citedIds.add(x.cid);addDay(x.dateStr,'citations');}});
-        if(i+BATCH<toCheck.length)await new Promise(r=>setTimeout(r,150));
-      }
-    }
-    if(done)break;
     const next=doc.querySelector('li.ipsPagination_next:not(.ipsPagination_inactive) a,[rel="next"]');
     if(!next)break;
     page++;
     await new Promise(r=>setTimeout(r,foundInRange?400:100));
   }
+
+  // 以我的貼文為錨點回推：找其他人引用我的回覆（日期以引用者回覆時間為準，且要有引用我的引用框）
+  const seenCiter = new Set();
+  const BATCH=4;
+  for(let i=0;i<myPostAnchors.length;i+=BATCH){
+    const batch=myPostAnchors.slice(i,i+BATCH);
+    fffSetStatus('检查被引用 '+(i+1)+'–'+Math.min(i+BATCH,myPostAnchors.length)+'/'+myPostAnchors.length+'（被引用:'+citedIds.size+'）...');
+    await Promise.all(batch.map(async (a)=>{
+      const key='mycite_'+a.cid;
+      // 不用永久快取 false，因為未來可能被引用；只快取已找到的 citer
+      try{
+        const url='https://sstm.moe/?app=core&module=system&controller=content&do=find&content_class=forums_Topic&content_id='+encodeURIComponent(a.tid)+'&content_commentid='+encodeURIComponent(a.cid);
+        const html=await fffProxyGet(url);
+        if(!/forum\/32[-\/]/.test(html)) return;
+        const doc=new DOMParser().parseFromString(html,'text/html');
+        const comments=doc.querySelectorAll('article[id^="elComment_"]');
+        comments.forEach(function(el){
+          const cid2=(el.id||'').replace('elComment_','');
+          if(!cid2 || String(cid2)===String(a.cid)) return;
+          // 排除我自己發的
+          const authorLink = el.querySelector('aside a[href*="/profile/"]');
+          const href = authorLink ? (authorLink.getAttribute('href')||'') : '';
+          if(href.indexOf('/profile/'+uid+'-') !== -1) return;
+          // 必須有引用我的引用框
+          const qs = el.querySelectorAll('.ipsQuote[data-ipsquote-userid="'+uid+'"], .ipsQuote[data-ipsquote-contentcommentid="'+a.cid+'"]');
+          const hasQuote = Array.from(qs).some(function(q){
+            if(q.parentElement && q.parentElement.closest('.ipsQuote')) return false;
+            return true;
+          });
+          if(!hasQuote) return;
+          const te = el.querySelector('time[datetime]');
+          if(!te) return;
+          const ts = new Date(te.getAttribute('datetime')).getTime();
+          if(ts < sTs || ts > eTs) return;
+          if(seenCiter.has(cid2)) return;
+          seenCiter.add(cid2);
+          citedIds.add(cid2);
+          addDay(dayStrFromTs(ts),'citations');
+        });
+      }catch(e){}
+    }));
+  }
   fffSaveCC(uid,cache);
   return{replies,citations:citedIds.size,byDay};
 }
+
 function fffOpenModal(isUpdate){
   _fffIsUpdate=isUpdate;
   var uid=isUpdate?String(fffGetCurrentUid()||''):'';
