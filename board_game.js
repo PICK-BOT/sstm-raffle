@@ -1667,7 +1667,270 @@
   window.lapBackgroundUrl_ = lapBackgroundUrl_;
   window.saveV3State_ = saveV3State_;
 
-      window.bgPullFromCloud_ = async function(){
+      function bgAdminIsMode_(){
+    try{ return new URLSearchParams(location.search||'').get('admin') === '1'; }catch(e){ return false; }
+  }
+  function bgAdminGetToken_(){
+    try{ return String(localStorage.getItem('bgame_admin_token_v1')||'').trim(); }catch(e){ return ''; }
+  }
+  function bgAdminSetToken_(v){
+    try{
+      var s=String(v||'').trim();
+      if(s) localStorage.setItem('bgame_admin_token_v1', s);
+      else localStorage.removeItem('bgame_admin_token_v1');
+    }catch(e){}
+  }
+  function bgAdminMsg_(text, ok){
+    var el=document.getElementById('bg-admin-msg');
+    if(el){ el.style.color = ok ? '#b8f5c8' : '#ffd6d6'; el.textContent = String(text||''); }
+  }
+  function bgAdminVal_(id){
+    var el=document.getElementById(id); if(!el) return 0;
+    var n=parseInt(el.value,10); return isNaN(n)?0:Math.max(0,n);
+  }
+  function bgAdminSetVal_(id, v){
+    var el=document.getElementById(id); if(!el) return;
+    el.value = (v===null||v===undefined||v==='') ? '' : String(Math.max(0,parseInt(v,10)||0));
+  }
+  function bgAdminCollect_(){
+    return {
+      lap: bgAdminVal_('bg-ad-lap'),
+      pos: bgAdminVal_('bg-ad-pos'),
+      seiso: bgAdminVal_('bg-ad-seiso'),
+      feather: bgAdminVal_('bg-ad-feather'),
+      coins: bgAdminVal_('bg-ad-coins'),
+      bank: bgAdminVal_('bg-ad-bank'),
+      frozen: bgAdminVal_('bg-ad-frozen'),
+      d4: bgAdminVal_('bg-ad-d4'),
+      d6: bgAdminVal_('bg-ad-d6'),
+      d8: bgAdminVal_('bg-ad-d8'),
+      d10: bgAdminVal_('bg-ad-d10'),
+      d12: bgAdminVal_('bg-ad-d12')
+    };
+  }
+  function bgAdminFill_(src){
+    src = src || {};
+    bgAdminSetVal_('bg-ad-lap', src.lap);
+    bgAdminSetVal_('bg-ad-pos', src.pos);
+    bgAdminSetVal_('bg-ad-seiso', src.seiso);
+    bgAdminSetVal_('bg-ad-feather', src.feather);
+    bgAdminSetVal_('bg-ad-coins', src.coins);
+    bgAdminSetVal_('bg-ad-bank', src.bank);
+    bgAdminSetVal_('bg-ad-frozen', src.frozen);
+    bgAdminSetVal_('bg-ad-d4', src.d4);
+    bgAdminSetVal_('bg-ad-d6', src.d6);
+    bgAdminSetVal_('bg-ad-d8', src.d8);
+    bgAdminSetVal_('bg-ad-d10', src.d10);
+    bgAdminSetVal_('bg-ad-d12', src.d12);
+  }
+  function bgAdminRefreshVisibility_(){
+    var btn=document.getElementById('bg-admin-btn');
+    if(btn) btn.style.display = bgAdminIsMode_() ? '' : 'none';
+  }
+  try{ document.addEventListener('DOMContentLoaded', bgAdminRefreshVisibility_); setTimeout(bgAdminRefreshVisibility_, 0); }catch(e){}
+  window.bgAdminOpenPanel_ = function(){
+    if(!bgAdminIsMode_()){ alert('管理員模式未啟用。請在網址加上 ?admin=1'); return; }
+    var m=document.getElementById('bg-admin-modal'); if(!m) return;
+    m.style.display='flex';
+    var idEl=document.getElementById('bg-admin-id'); if(idEl) idEl.textContent = (window.G && G.userId) ? String(G.userId) : '—';
+    var tEl=document.getElementById('bg-admin-target'); if(tEl && !tEl.value) tEl.value = (window.G && G.userId) ? String(G.userId) : '';
+    var kEl=document.getElementById('bg-admin-key'); if(kEl && !kEl.value) kEl.value = bgAdminGetToken_();
+    bgAdminMsg_('可先讀取雲端，再調整數值。寫入雲端會記錄到 GAS「大富翁管理员操作记录」。', true);
+  };
+  window.bgAdminClosePanel_ = function(){ var m=document.getElementById('bg-admin-modal'); if(m) m.style.display='none'; };
+  window.bgAdminFillFromLocal_ = function(){
+    try{
+      if(!window.G){ bgAdminMsg_('本機沒有 G 狀態。', false); return; }
+      var d = (G.dice&&typeof G.dice==='object') ? G.dice : {};
+      bgAdminFill_({
+        lap: G.lap||0, pos:G.pos||0, seiso:(G.rewards&&G.rewards.seiso)||0, feather:(G.rewards&&G.rewards.feather)||0,
+        coins:(window.MG&&MG.coins)||0, bank:(window.MG&&MG.bank)||0, frozen:G.frozen||0,
+        d4:d[4]||0, d6:d[6]||0, d8:d[8]||0, d10:d[10]||0, d12:d[12]||0
+      });
+      bgAdminMsg_('已填入目前本機數值（可直接修改後寫入雲端）。', true);
+    }catch(e){ bgAdminMsg_('填入本機失敗：'+e.message, false); }
+  };
+
+  async function bgAdminFetchCloudState_(targetId){
+    var r = await _mgJsonp({action:'board_state', user_id:String(targetId||''), id:String(targetId||'')}, 15000);
+    if(!r || !r.ok) throw new Error((r&&r.error)||'cloud_read_failed');
+    return r;
+  }
+  window.bgAdminLoadCloud_ = async function(){
+    try{
+      var target = String((document.getElementById('bg-admin-target')||{}).value||'').trim();
+      if(!target){ bgAdminMsg_('請先輸入目標玩家 ID。', false); return; }
+      bgAdminMsg_('正在讀取雲端…', true);
+      var data = await bgAdminFetchCloudState_(target);
+      window.__bgAdminLastCloud = data;
+      if(!data.found || !data.row){
+        document.getElementById('bg-cloud-guard-msg');
+        var box=document.getElementById('bg-admin-cloud'); if(box) box.textContent='雲端找不到此玩家（board_state not found）。可手動填值後建立/覆蓋。';
+        bgAdminFill_({lap:0,pos:0,seiso:0,feather:0,coins:0,bank:0,frozen:0,d4:0,d6:0,d8:0,d10:0,d12:0});
+        bgAdminMsg_('雲端無紀錄，可手動建立。', true);
+        return;
+      }
+      var r=data.row||{}; var ex=r.extra||{}; var d=(ex.dice&&typeof ex.dice==='object')?ex.dice:{};
+      var coins = (r.coins!=null && !isNaN(parseInt(r.coins,10))) ? parseInt(r.coins,10) : ((ex.coins!=null)?parseInt(ex.coins,10):0);
+      var bank  = (r.bank!=null  && !isNaN(parseInt(r.bank,10)))  ? parseInt(r.bank,10)  : ((ex.bank!=null)?parseInt(ex.bank,10):0);
+      bgAdminFill_({
+        lap:r.lap||0, pos:r.pos||((ex.pos!=null)?ex.pos:0), seiso:r.seiso||0, feather:r.feather||0,
+        coins:coins||0, bank:bank||0, frozen:(ex.frozen!=null?ex.frozen:0),
+        d4:d[4]||0, d6:d[6]||0, d8:d[8]||0, d10:d[10]||0, d12:d[12]||0
+      });
+      var box=document.getElementById('bg-admin-cloud');
+      if(box) box.textContent = '雲端：ID='+String(r.id||target)+' | 圈數='+String(r.lap||0)+' | 位置='+String(r.pos||((ex.pos!=null)?ex.pos:0))+' | 節操='+String(r.seiso||0)+' | 羽毛='+String(r.feather||0)+' | 金幣='+String(coins||0)+' | 銀行='+String(bank||0)+' | 凍結='+String((ex.frozen!=null?ex.frozen:0))+' | schema=' + String(r.schema||data.schema||'');
+      bgAdminMsg_('已讀取雲端資料。可修改後執行覆蓋（允許調低）。', true);
+    }catch(e){ bgAdminMsg_('讀取雲端失敗：'+(e&&e.message||e), false); }
+  };
+
+  function bgAdminBuildOverrideRow_(targetId, vals, cloudRow){
+    var base = (cloudRow && typeof cloudRow==='object') ? JSON.parse(JSON.stringify(cloudRow)) : {id:targetId, extra:{}, medals:{}};
+    var ex = (base.extra && typeof base.extra==='object') ? base.extra : {};
+    ex.pos = vals.pos;
+    ex.frozen = vals.frozen;
+    ex.dice = {4:vals.d4,6:vals.d6,8:vals.d8,10:vals.d10,12:vals.d12};
+    ex.rewards = Object.assign({}, ex.rewards||{}, {seiso:vals.seiso, feather:vals.feather});
+    ex.coins = vals.coins;
+    ex.bank = vals.bank;
+    ex.netWorth = vals.coins + vals.bank;
+    ex.mg = (ex.mg && typeof ex.mg==='object') ? ex.mg : {};
+    ex.mg.coins = vals.coins;
+    ex.mg.bank = vals.bank;
+    ex.mg.lastLap = vals.lap;
+    ex.mg.stats = (ex.mg.stats && typeof ex.mg.stats==='object') ? ex.mg.stats : {};
+    ex.mg.stats.laps = vals.lap;
+    ex._adminOverride = { at: Date.now(), by: String((window.G&&G.userId)||''), reason: String((document.getElementById('bg-admin-reason')||{}).value||'').trim() };
+    base.extra = ex;
+    base.row = base.row || {};
+    base.row.lap = vals.lap;
+    base.row.pos = vals.pos;
+    base.row.seiso = vals.seiso;
+    base.row.feather = vals.feather;
+    base.row.coins = vals.coins;
+    base.row.bank = vals.bank;
+    base.row.medals = (base.medals && typeof base.medals==='object') ? base.medals : ((ex.medals&&typeof ex.medals==='object')?ex.medals:{});
+    base.found = true; base.ok = true;
+    return base;
+  }
+
+  function bgAdminApplyLocal_(vals, cloudData){
+    if(!window.G) throw new Error('no_local_state');
+    var target = String((document.getElementById('bg-admin-target')||{}).value||'').trim();
+    if(String(G.userId||'').trim() !== target) throw new Error('target_must_be_current_login');
+    var maxPos = (typeof BOARD!=='undefined' && BOARD && BOARD.length) ? (BOARD.length-1) : 27;
+    G.lap = Math.max(0, parseInt(vals.lap,10)||0);
+    G.pos = Math.max(0, Math.min(maxPos, parseInt(vals.pos,10)||0));
+    G.frozen = Math.max(0, parseInt(vals.frozen,10)||0);
+    G.rewards = G.rewards || {seiso:0,feather:0};
+    G.rewards.seiso = Math.max(0, parseInt(vals.seiso,10)||0);
+    G.rewards.feather = Math.max(0, parseInt(vals.feather,10)||0);
+    G.dice = G.dice || {4:0,6:0,8:0,10:0,12:0};
+    G.dice[4]=Math.max(0,parseInt(vals.d4,10)||0); G.dice[6]=Math.max(0,parseInt(vals.d6,10)||0); G.dice[8]=Math.max(0,parseInt(vals.d8,10)||0); G.dice[10]=Math.max(0,parseInt(vals.d10,10)||0); G.dice[12]=Math.max(0,parseInt(vals.d12,10)||0);
+    try{ if(window.__setBGImportOverride) window.__setBGImportOverride({lap:G.lap, coins:Math.max(0,parseInt(vals.coins,10)||0), bank:Math.max(0,parseInt(vals.bank,10)||0), at:Date.now(), byAdmin:true}); }catch(e){}
+    try{ if(window.MG){ MG.coins=Math.max(0,parseInt(vals.coins,10)||0); MG.bank=Math.max(0,parseInt(vals.bank,10)||0); MG.lastLap=G.lap; MG.stats=MG.stats||{}; MG.stats.laps=G.lap; if(typeof window.saveMG==='function') window.saveMG(); } }catch(e){}
+    try{ if(typeof window.bgResetCloudGuard_==='function') window.bgResetCloudGuard_(G.lap); }catch(e){}
+    try{ if(window.G){ G.__cloudChecked=true; G.__cloudHasRecord=!!(cloudData&&cloudData.found); G.__cloudStateMerged=true; G.__cloudMergedAt=Date.now(); } }catch(e){}
+    try{ if(typeof savePos==='function') savePos(G.userId, G.pos||0); }catch(e){}
+    try{ if(typeof saveV3State_==='function') saveV3State_(); }catch(e){}
+    try{ if(typeof saveBalance==='function') saveBalance(); }catch(e){}
+    try{ if(typeof charMove==='function') charMove(G.pos||0,true); if(typeof hlCell==='function') hlCell(G.pos||0); }catch(e){}
+    try{ if(typeof updateDiceUI==='function') updateDiceUI(); if(typeof updateBar==='function') updateBar(); if(typeof updateBackpackBtn==='function') updateBackpackBtn(); if(typeof updateRewardBar_==='function') updateRewardBar_(); if(typeof renderV3_==='function') renderV3_(); }catch(e){}
+    try{ var msg=document.getElementById('bg-cloud-guard-msg'); if(msg){ msg.style.display='none'; msg.textContent=''; } }catch(e){}
+  }
+
+  window.bgAdminApplyCloudToLocal_ = async function(){
+    try{
+      if(!bgAdminIsMode_()) return;
+      var target = String((document.getElementById('bg-admin-target')||{}).value||'').trim();
+      if(!target){ bgAdminMsg_('請先輸入目標玩家 ID。', false); return; }
+      if(String((window.G&&G.userId)||'').trim() !== target){ bgAdminMsg_('此操作會改本機畫面，只能對「目前登入中的同一個 ID」使用。請先登入該 ID。', false); return; }
+      var vals = bgAdminCollect_();
+      var ok = confirm('確定要用這組數值覆蓋本機嗎？\n\n目標：'+target+'\n圈數='+vals.lap+' 位置='+vals.pos+'\n節操='+vals.seiso+' 羽毛='+vals.feather+'\n金幣='+vals.coins+' 銀行='+vals.bank+' 凍結='+vals.frozen+'\n\n此操作允許調低，並會設定讀檔覆蓋鎖定避免被舊雲端拉回。');
+      if(!ok) return;
+      bgAdminApplyLocal_(vals, window.__bgAdminLastCloud||null);
+      bgAdminMsg_('已覆蓋本機。若要讓雲端也一致，請再按「寫入雲端」。', true);
+    }catch(e){ bgAdminMsg_('覆蓋本機失敗：'+(e&&e.message||e), false); }
+  };
+
+  window.bgAdminPushToCloud_ = async function(applyLocal){
+    try{
+      if(!bgAdminIsMode_()) return;
+      var target = String((document.getElementById('bg-admin-target')||{}).value||'').trim();
+      if(!target){ bgAdminMsg_('請先輸入目標玩家 ID。', false); return; }
+      var token = String((document.getElementById('bg-admin-key')||{}).value||'').trim();
+      if(!token){ bgAdminMsg_('請輸入管理員金鑰（BG_ADMIN_TOKEN）。', false); return; }
+      bgAdminSetToken_(token);
+      var vals = bgAdminCollect_();
+      var reason = String((document.getElementById('bg-admin-reason')||{}).value||'').trim();
+      var summary = '確定要寫入雲端嗎？\n\n目標：'+target+'\n圈數='+vals.lap+' 位置='+vals.pos+' 凍結='+vals.frozen+'\n節操='+vals.seiso+' 羽毛='+vals.feather+'\n金幣='+vals.coins+' 銀行='+vals.bank+'\n骰子 d4='+vals.d4+' d6='+vals.d6+' d8='+vals.d8+' d10='+vals.d10+' d12='+vals.d12+'\n\n此操作會以管理員權限精確覆蓋雲端（可調低），並寫入操作紀錄。';
+      if(applyLocal) summary += '\n\n寫入成功後會同時覆蓋本機。';
+      if(!confirm(summary)) return;
+      bgAdminMsg_('正在寫入雲端…', true);
+
+      // 以雲端現有 extra 為底，避免清空背包/MG/獎勵等欄位；再套用管理員指定值
+      var cloud = window.__bgAdminLastCloud;
+      if(!cloud || !cloud.row || String((cloud.row&&cloud.row.id)||'') !== target){
+        try{ cloud = await bgAdminFetchCloudState_(target); window.__bgAdminLastCloud = cloud; }catch(e){ cloud = cloud || null; }
+      }
+      var baseRow = (cloud && cloud.row) ? cloud.row : {id:target, extra:{}, medals:{}};
+      var extra = (baseRow.extra && typeof baseRow.extra==='object') ? JSON.parse(JSON.stringify(baseRow.extra)) : {};
+      extra.pos = vals.pos;
+      extra.frozen = vals.frozen;
+      extra.dice = {4:vals.d4,6:vals.d6,8:vals.d8,10:vals.d10,12:vals.d12};
+      extra.rewards = Object.assign({}, extra.rewards||{}, {seiso:vals.seiso, feather:vals.feather});
+      extra.coins = vals.coins; extra.bank = vals.bank; extra.netWorth = vals.coins + vals.bank;
+      extra.mg = (extra.mg && typeof extra.mg==='object') ? extra.mg : {};
+      extra.mg.coins = vals.coins; extra.mg.bank = vals.bank; extra.mg.lastLap = vals.lap;
+      extra.mg.stats = (extra.mg.stats && typeof extra.mg.stats==='object') ? extra.mg.stats : {};
+      extra.mg.stats.laps = vals.lap;
+      extra._adminOverride = { at: Date.now(), by: String((window.G&&G.userId)||''), reason: reason, values: vals };
+
+      var payload = {
+        action:'admin_board_override',
+        admin_id:String((window.G&&G.userId)||''),
+        admin_token:token,
+        user_id:target,
+        forum_uid:String((baseRow.forum_uid)||''),
+        lap:String(vals.lap), pos:String(vals.pos), seiso:String(vals.seiso), feather:String(vals.feather),
+        coins:String(vals.coins), bank:String(vals.bank), net_worth:String(vals.coins+vals.bank),
+        replies_rem:String(parseInt(extra.forumRemainder&&extra.forumRemainder.replies,10)||0),
+        citations_rem:String(parseInt(extra.forumRemainder&&extra.forumRemainder.citations,10)||0),
+        d4:String(vals.d4), d6:String(vals.d6), d8:String(vals.d8), d10:String(vals.d10), d12:String(vals.d12),
+        reason:reason,
+        medals: JSON.stringify(baseRow.medals || extra.medals || {}),
+        extra: JSON.stringify(extra)
+      };
+
+      var resp = null;
+      try {
+        resp = await _mgJsonp(payload, 20000);
+      } catch(e) {
+        // fallback: Image beacon (no response) — 只在 JSONP 失敗時提示
+        throw e;
+      }
+      if(!resp || !resp.ok){
+        throw new Error((resp && (resp.error||resp.message)) || 'admin_write_failed');
+      }
+
+      window.__bgAdminLastCloud = { ok:true, found:true, row:{ id:target, forum_uid:payload.forum_uid, lap:vals.lap, pos:vals.pos, seiso:vals.seiso, feather:vals.feather, coins:vals.coins, bank:vals.bank, medals:JSON.parse(payload.medals||'{}'), extra:extra, schema:resp.schema||'board-prog-v11-20261225' } };
+
+      if(applyLocal && String((window.G&&G.userId)||'').trim() === target){
+        bgAdminApplyLocal_(vals, window.__bgAdminLastCloud);
+      }
+      bgAdminMsg_('雲端寫入成功。' + (applyLocal ? ' 本機也已同步。' : '（未覆蓋本機）'), true);
+      try{
+        var box=document.getElementById('bg-admin-cloud');
+        if(box) box.textContent = '已寫入雲端：ID='+target+' | 圈數='+vals.lap+' | 位置='+vals.pos+' | 節操='+vals.seiso+' | 羽毛='+vals.feather+' | 金幣='+vals.coins+' | 銀行='+vals.bank+' | 凍結='+vals.frozen;
+      }catch(e){}
+      alert('雲端寫入成功。\n\n目標：'+target+'\n圈數='+vals.lap+' 位置='+vals.pos+'\n金幣='+vals.coins+' 銀行='+vals.bank);
+    }catch(e){
+      console.error('[bgAdminPushToCloud_]', e);
+      bgAdminMsg_('寫入雲端失敗：'+(e&&e.message||e)+'。請確認已部署新版 GAS、BG_ADMIN_IDS/BG_ADMIN_TOKEN 已設定、且金鑰正確。', false);
+    }
+  };
+
+  window.bgPullFromCloud_ = async function(){
     try{
       if(!window.G || !G.userId){
         alert('請先登入，才能從雲端拉取資料。');
@@ -3209,3 +3472,4 @@
     if(msg){ msg.style.color = '#8fd3ff'; msg.textContent = '已帶入：ID=' + (name||'(空)') + ' / UID=' + uid; }
   }
   window.bgParseProfileUrlInput_ = bgParseProfileUrlInput_;
+

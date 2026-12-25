@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>大富翁走格子 v3.34 - SSTM</title>
+<title>大富翁走格子 v3.35 - SSTM</title>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -321,7 +321,7 @@ body.lowfx #msg{animation:none !important}
 #v3-alert-box{background:#1a1a2e;border:1px solid #666;border-radius:14px;padding:22px 26px;max-width:380px;text-align:center}
 #v3-alert-title{color:#FFD93D;font-size:1.05rem;margin-bottom:10px}
 #v3-alert-body{color:#ddd;font-size:.88rem;line-height:1.6;margin-bottom:16px}
-/* ===== v3.34 新手引导（手把手）：分步高亮 + 等待点击后推进 ===== */
+/* ===== v3.35 新手引导（手把手）：分步高亮 + 等待点击后推进 ===== */
 #bg-tutorial-overlay{display:none;position:fixed;inset:0;z-index:9997;pointer-events:none;align-items:center;justify-content:center}
 #bg-tutorial-box{background:#1a1a2e;border:1px solid #666;border-radius:14px;padding:22px 26px;max-width:520px;text-align:center;pointer-events:auto}
 #bg-tutorial-title{color:#FFD93D;font-size:1.05rem;margin-bottom:10px}
@@ -460,7 +460,7 @@ body.lowfx #msg{animation:none !important}
 <!-- ===== SCREEN 1: ID ===== -->
 <div id="screen-id" class="screen active">
   <div class="glass-card">
-    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.34</span></h2>
+    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.35</span></h2>
     <p>输入论坛 ID 与 UID 开始游戏</p>
     <input id="inp-id" class="inp" type="text" placeholder="论坛 ID" maxlength="50"
       onkeydown="if(event.key==='Enter')s1Confirm()">
@@ -516,7 +516,7 @@ body.lowfx #msg{animation:none !important}
 
 <!-- ===== SCREEN 3: MAIN ===== -->
 <div id="screen-main" class="screen">
-  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.34</span></h1>
+  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.35</span></h1>
 
   <div id="player-bar">
     <div id="p-avatar"></div>
@@ -532,6 +532,7 @@ body.lowfx #msg{animation:none !important}
     </div>
     <div id="freeze-badge">❄ 冻结 <span id="freeze-n">0</span> 回</div>
     <button id="bg-cloud-pull-btn" type="button" onclick="bgPullFromCloud_()" style="margin-left:auto;background:rgba(120,200,255,.10);color:#d7f1ff;border:1px solid rgba(120,200,255,.35);border-radius:10px;padding:6px 10px;font-size:.75rem;cursor:pointer;">☁️ 从云端拉取资料</button>
+    <button id="bg-admin-btn" type="button" onclick="bgAdminOpenPanel_()" style="display:none;margin-left:8px;background:rgba(255,193,7,.14);color:#ffe9a6;border:1px solid rgba(255,193,7,.45);border-radius:10px;padding:6px 10px;font-size:.75rem;cursor:pointer;">🛡 管理員雲端主導</button>
     <button id="bg-logout-btn" type="button" onclick="bgLogout_()" style="margin-left:8px;background:rgba(255,255,255,.08);color:#ffdede;border:1px solid rgba(255,120,120,.35);border-radius:10px;padding:6px 10px;font-size:.75rem;cursor:pointer;">登出</button>
   </div>
 
@@ -636,7 +637,7 @@ body.lowfx #msg{animation:none !important}
   </div>
 </div>
 
-<!-- ===== TUTORIAL GUIDE (v3.34) ===== -->
+<!-- ===== TUTORIAL GUIDE (v3.35) ===== -->
 <div id="bg-tutorial-overlay" aria-live="polite">
   <div id="bg-tutorial-box">
     <div id="bg-tutorial-title"></div>
@@ -3402,6 +3403,50 @@ window.__applyPortableSaveData=async function(data){
     <div style="display:flex;gap:10px;justify-content:center">
       <button id="fff-confirm-btn" class="fff-btn" onclick="fffConfirm()" style="display:none">确认</button>
       <button class="fff-btn-sub" onclick="fffCancelResult()">不要兑换</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== ADMIN: 雲端主導（可調低） ===== -->
+<div id="bg-admin-modal" style="display:none;position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.76);align-items:center;justify-content:center;padding:12px;overflow:auto">
+  <div style="width:100%;max-width:620px;max-height:94vh;overflow:auto;background:#161c2c;color:#eef3ff;border:1px solid rgba(255,193,7,.45);border-radius:14px;padding:14px 16px;font-size:.86rem;line-height:1.5;box-shadow:0 12px 40px rgba(0,0,0,.5)">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+      <h3 style="margin:0;font-size:1.05rem;color:#ffe9a6">🛡 管理員：雲端主導（可精確調低）</h3>
+      <button type="button" onclick="bgAdminClosePanel_()" style="background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:8px;padding:3px 9px;cursor:pointer">✖</button>
+    </div>
+    <div style="margin:8px 0;padding:7px 9px;border-radius:8px;background:rgba(255,193,7,.10);border:1px solid rgba(255,193,7,.28);color:#ffe9a6;font-size:.78rem">
+      僅在網址加 <code>?admin=1</code> 時顯示；需先部署新版 GAS，並於 Apps Script 指令碼屬性設定 <code>BG_ADMIN_IDS</code> 與 <code>BG_ADMIN_TOKEN</code>。所有寫入皆記錄於「大富翁管理员操作记录」分頁。
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px">
+      <span>管理員 ID：<b id="bg-admin-id">—</b></span>
+      <label>金鑰：<input id="bg-admin-key" type="password" autocomplete="off" placeholder="BG_ADMIN_TOKEN" style="width:170px;padding:4px 6px;border-radius:6px;border:1px solid rgba(255,255,255,.3);background:#0d1220;color:#fff;font-size:.8rem"></label>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px">
+      <label>目標玩家 ID：<input id="bg-admin-target" type="text" placeholder="論壇 ID" style="width:150px;padding:4px 6px;border-radius:6px;border:1px solid rgba(255,255,255,.3);background:#0d1220;color:#fff;font-size:.8rem"></label>
+      <button type="button" onclick="bgAdminLoadCloud_()" style="padding:5px 10px;border-radius:8px;border:1px solid rgba(120,200,255,.4);background:rgba(120,200,255,.12);color:#d7f1ff;cursor:pointer;font-size:.78rem">🔄 讀取雲端</button>
+      <button type="button" onclick="bgAdminFillFromLocal_()" style="padding:5px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);color:#eef3ff;cursor:pointer;font-size:.78rem">填入本機數值</button>
+    </div>
+    <div id="bg-admin-cloud" style="margin-bottom:8px;padding:7px 9px;border-radius:8px;background:rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.15);font-size:.78rem;color:#cfe3ff">尚未讀取雲端。</div>
+    <div id="bg-admin-fields" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:6px;margin-bottom:8px">
+      <label>圈數<input id="bg-ad-lap" type="number" min="0" style="width:100%;box-sizing:border-box;margin-top:2px;padding:4px;border-radius:6px;border:1px solid rgba(255,255,255,.3);background:#0d1220;color:#fff"></label>
+      <label>位置<input id="bg-ad-pos" type="number" min="0" style="width:100%;box-sizing:border-box;margin-top:2px;padding:4px;border-radius:6px;border:1px solid rgba(255,255,255,.3);background:#0d1220;color:#fff"></label>
+      <label>節操<input id="bg-ad-seiso" type="number" min="0" style="width:100%;box-sizing:border-box;margin-top:2px;padding:4px;border-radius:6px;border:1px solid rgba(255,255,255,.3);background:#0d1220;color:#fff"></label>
+      <label>羽毛<input id="bg-ad-feather" type="number" min="0" style="width:100%;box-sizing:border-box;margin-top:2px;padding:4px;border-radius:6px;border:1px solid rgba(255,255,255,.3);background:#0d1220;color:#fff"></label>
+      <label>錢包<input id="bg-ad-coins" type="number" min="0" style="width:100%;box-sizing:border-box;margin-top:2px;padding:4px;border-radius:6px;border:1px solid rgba(255,255,255,.3);background:#0d1220;color:#fff"></label>
+      <label>銀行<input id="bg-ad-bank" type="number" min="0" style="width:100%;box-sizing:border-box;margin-top:2px;padding:4px;border-radius:6px;border:1px solid rgba(255,255,255,.3);background:#0d1220;color:#fff"></label>
+      <label>凍結<input id="bg-ad-frozen" type="number" min="0" style="width:100%;box-sizing:border-box;margin-top:2px;padding:4px;border-radius:6px;border:1px solid rgba(255,255,255,.3);background:#0d1220;color:#fff"></label>
+      <label>d4<input id="bg-ad-d4" type="number" min="0" style="width:100%;box-sizing:border-box;margin-top:2px;padding:4px;border-radius:6px;border:1px solid rgba(255,255,255,.3);background:#0d1220;color:#fff"></label>
+      <label>d6<input id="bg-ad-d6" type="number" min="0" style="width:100%;box-sizing:border-box;margin-top:2px;padding:4px;border-radius:6px;border:1px solid rgba(255,255,255,.3);background:#0d1220;color:#fff"></label>
+      <label>d8<input id="bg-ad-d8" type="number" min="0" style="width:100%;box-sizing:border-box;margin-top:2px;padding:4px;border-radius:6px;border:1px solid rgba(255,255,255,.3);background:#0d1220;color:#fff"></label>
+      <label>d10<input id="bg-ad-d10" type="number" min="0" style="width:100%;box-sizing:border-box;margin-top:2px;padding:4px;border-radius:6px;border:1px solid rgba(255,255,255,.3);background:#0d1220;color:#fff"></label>
+      <label>d12<input id="bg-ad-d12" type="number" min="0" style="width:100%;box-sizing:border-box;margin-top:2px;padding:4px;border-radius:6px;border:1px solid rgba(255,255,255,.3);background:#0d1220;color:#fff"></label>
+    </div>
+    <label style="display:block;margin-bottom:8px">操作原因：<input id="bg-admin-reason" type="text" placeholder="例：修正圈數異常" style="width:100%;box-sizing:border-box;margin-top:2px;padding:4px 6px;border-radius:6px;border:1px solid rgba(255,255,255,.3);background:#0d1220;color:#fff;font-size:.8rem"></label>
+    <div id="bg-admin-msg" style="margin-bottom:8px;font-size:.8rem;color:#ffd6d6;min-height:1.2em"></div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px">
+      <button type="button" onclick="bgAdminApplyCloudToLocal_()" style="padding:7px 10px;border-radius:8px;border:1px solid rgba(120,200,255,.5);background:rgba(120,200,255,.16);color:#e6f6ff;cursor:pointer;font-size:.8rem">☁️ 雲端覆蓋本機（可調低）</button>
+      <button type="button" onclick="bgAdminPushToCloud_(true)" style="padding:7px 10px;border-radius:8px;border:1px solid rgba(255,193,7,.55);background:rgba(255,193,7,.18);color:#fff2cf;cursor:pointer;font-size:.8rem">⬆️ 寫入雲端並覆蓋本機</button>
+      <button type="button" onclick="bgAdminPushToCloud_(false)" style="padding:7px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.10);color:#eef3ff;cursor:pointer;font-size:.8rem">⬆️ 只寫入雲端</button>
     </div>
   </div>
 </div>
