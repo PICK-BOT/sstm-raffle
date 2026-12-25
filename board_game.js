@@ -10,11 +10,11 @@
  * v3.11：簽到成就追加14天
  * v3.12：追加5種成就系列（探索/存款/持幣/骰子收藏/綜合），獎勵含各面骰子、保暖符、平安符
  * v3.30：追加命運/機會/獎勵格觸發次數成就（各3階段）
- * v3.31：新手引导改为交互式手把手分步高亮（等待点击后继续）
+ * v3.33：新手引导改为交互式手把手分步高亮（等待点击后继续）
  */
 (function(){
   'use strict';
-  var BG_V3_VERSION = 'v3.32';
+  var BG_V3_VERSION = 'v3.33';
   var BG_ACTIVITY_SHEET = '大富翁返乡活跃度';
   var BG_LOGIN_UID_KEY = 'boardGameLoginUid_v1';
   var BG_LOGIN_ID_UID_MAP = 'boardGameIdUidMap_v1';
@@ -1600,16 +1600,17 @@
   window.lapBackgroundUrl_ = lapBackgroundUrl_;
   window.saveV3State_ = saveV3State_;
 
-  window.bgPullFromCloud_ = async function(){
+    window.bgPullFromCloud_ = async function(){
     try{
       if(!window.G || !G.userId){
-        alert('请先登入后再从云端拉取资料。');
+        alert('請先登入，才能從雲端拉取資料。');
         return;
       }
-      var ok = confirm('确定要从云端拉取资料吗？\n\n将以云端记录为准，补回/覆盖本地较低的数据（圈数、金币、银行、骰子、奖励、背包、位置等），并更新本地缓存。\n\n若云端记录较旧，不会把本地较高的圈数/金币覆盖变低。');
+      var ok = confirm('確定要從雲端拉取資料嗎？\n\n這會以雲端較高/較完整的資料補回本機（圈數/金幣/銀行/骰子/背包/獎勵/位置等），不會把本機較高資料降級。\n\n若你剛手動讀檔調低圈數，這次拉取會清除「讀檔覆蓋鎖定」並以雲端/本機較高值為準。');
       if(!ok) return;
-      if(typeof window.showV3Alert_==='function') window.showV3Alert_('☁️ 云端拉取中', '正在从云端读取资料，请稍候…');
-      var data = await (window.fetchBoardStateFromCloud_ ? window.fetchBoardStateFromCloud_() : Promise.reject(new Error('cloud fetch unavailable')));
+      try{ if(typeof window.__clearBGImportOverride==='function') window.__clearBGImportOverride(); }catch(e){}
+      if(typeof window.showV3Alert_==='function') window.showV3Alert_('☁️ 正在從雲端拉取', '正在讀取雲端資料，請稍候…');
+var data = await (window.fetchBoardStateFromCloud_ ? window.fetchBoardStateFromCloud_() : Promise.reject(new Error('cloud fetch unavailable')));
       try{ if(typeof window.closeV3Alert_==='function') window.closeV3Alert_(); }catch(e){}
       if(!data || !data.ok || !data.found || !data.row){
         if(typeof window.showV3Alert_==='function') await window.showV3Alert_('☁️ 云端拉取', '云端没有找到这個 ID 的记录（或读取失败）。');
@@ -1871,9 +1872,24 @@
         G._v3Unlocked = G._v3Unlocked || {};
         Object.keys(ex.unlocked).forEach(function(k){ if(ex.unlocked[k]) G._v3Unlocked[k] = true; });
       }
-      if(r.lap!=null) G.lap = Math.max(G.lap||0, parseInt(r.lap,10)||0);
+      var __impOv = (typeof getImportOverride_==='function') ? getImportOverride_() : null;
+      if(__impOv && __impOv.lap != null){
+        // 讀檔覆蓋鎖定中：尊重使用者手動讀檔（可調低），不被雲端舊圈數拉回
+        G.lap = Math.max(0, parseInt(G.lap,10)||0);
+      } else {
+        if(r.lap!=null) G.lap = Math.max(G.lap||0, parseInt(r.lap,10)||0);
+      }
       // 還原雲端 MG（成就領取/統計/金幣銀行等）—取較大值合併，避免覆蓋本地較新進度
       try{ if(ex.mg && typeof window.__mergeMGPortableData==='function') window.__mergeMGPortableData(ex.mg); }catch(e){}
+      try{
+        if(__impOv && __impOv.lap != null && window.MG){
+          var forcedLap = Math.max(0, parseInt(G.lap,10)||0);
+          MG.lastLap = forcedLap;
+          MG.stats = MG.stats || {};
+          MG.stats.laps = forcedLap;
+          if(typeof window.saveMG==='function') window.saveMG();
+        }
+      }catch(e){}
       // 兼容云端顶层 coins/bank（手动改表时常改顶层字段）
       try{
         if(window.MG){
@@ -2100,16 +2116,54 @@
   }
   function renderAll(){ renderBar(); }
 
+  function getImportOverride_(){
+    try{
+      if(!G.userId) return null;
+      var o = JSON.parse(localStorage.getItem('bgame_import_override_' + G.userId) || 'null');
+      if(!o || typeof o!=='object') return null;
+      // 30天内有效；用户再次手动拉云端可清除
+      if((Date.now() - (parseInt(o.at,10)||0)) > 30*24*60*60*1000) return null;
+      return o;
+    }catch(e){ return null; }
+  }
+  function setImportOverride_(obj){
+    try{
+      if(!G.userId) return;
+      localStorage.setItem('bgame_import_override_' + G.userId, JSON.stringify(Object.assign({at:Date.now()}, obj||{})));
+    }catch(e){}
+  }
+  function clearImportOverride_(){
+    try{ if(G.userId) localStorage.removeItem('bgame_import_override_' + G.userId); }catch(e){}
+  }
+  window.__setBGImportOverride = setImportOverride_;
+  window.__clearBGImportOverride = clearImportOverride_;
+  window.__getBGImportOverride = getImportOverride_;
+
   function initForUser(){
     if(G.userId === MG.user) return;
     MG.user = G.userId || '';
     loadMG(); ensureDaily();
-    // 双向同步圈数：取较大值，避免 G.lap=0 时把存档里的 MG.lastLap 覆盖掉
     var _gl = Math.max(0, parseInt(G.lap,10)||0);
     var _ml = Math.max(0, parseInt(MG.lastLap,10)||0);
-    var _lapMax = Math.max(_gl, _ml);
-    MG.lastLap = _lapMax;
-    if((parseInt(G.lap,10)||0) < _lapMax){ G.lap = _lapMax; try{ if(typeof saveV3State_==='function') saveV3State_(); }catch(e){} }
+    var ov = getImportOverride_();
+    if(ov && ov.lap != null){
+      var forcedLap = Math.max(0, parseInt(ov.lap,10)||0);
+      // 若玩家已自然推进超过覆蓋值，解除鎖定
+      if(Math.max(_gl,_ml) > forcedLap && _gl > forcedLap){
+        clearImportOverride_(); ov = null;
+      }
+    }
+    if(ov && ov.lap != null){
+      // 用户刚做过“读档覆盖”（可能故意调低），以本地/覆盖值为准，避免被旧 MG/云端拉回
+      var forcedLap = Math.max(0, parseInt(ov.lap,10)||0);
+      G.lap = forcedLap;
+      MG.lastLap = forcedLap;
+      if(MG.stats) MG.stats.laps = forcedLap;
+    } else {
+      var _lapMax = Math.max(_gl, _ml);
+      MG.lastLap = _lapMax;
+      if((parseInt(G.lap,10)||0) < _lapMax){ G.lap = _lapMax; try{ if(typeof saveV3State_==='function') saveV3State_(); }catch(e){} }
+    }
     MG._spinning = false;
     MG._signing = false;
     renderAll();
@@ -3023,7 +3077,7 @@
   window.fetchCloudCoinsBank_ = fetchCloudCoinsBank_;
   window.MG = MG;
 
-  console.log('MG v3.31 loaded');
+  console.log('MG v3.33 loaded');
 })();
 
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>大富翁走格子 v3.32 - SSTM</title>
+<title>大富翁走格子 v3.33 - SSTM</title>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -164,22 +164,30 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 @keyframes centerIdleBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
 
 /* ===== CHARACTER ON BOARD ===== */
-#char-sprite{position:absolute;width:clamp(26px,calc(var(--cell)*.78),62px);
-  height:clamp(34px,calc(var(--cell)*1.02),82px);pointer-events:none;z-index:10;
-  filter:drop-shadow(0 3px 6px rgba(0,0,0,.9));
-  transition:left .28s ease-in-out,top .28s ease-in-out;
-  left:2px;top:0}
-#char-sprite img{width:100%;height:100%;object-fit:contain;display:block;transform-origin:50% 90%}
-#char-sprite[data-sp="walk1"] img{animation:charWalkA .29s ease-in-out infinite alternate}
-#char-sprite[data-sp="walk2"] img{animation:charWalkB .29s ease-in-out infinite alternate}
-#char-sprite[data-sp="jump"] img{animation:charJump .36s ease-in-out}
-#char-sprite[data-sp="spin"] img{animation:charSpin .45s linear infinite}
-#char-sprite[data-sp="land"] img{animation:charLand .28s ease-out}
-@keyframes charWalkA{0%{transform:translateY(0)}100%{transform:translateY(-3px)}}
-@keyframes charWalkB{0%{transform:translateY(-3px)}100%{transform:translateY(0)}}
-@keyframes charJump{0%,100%{transform:translateY(0)}50%{transform:translateY(-26%)}}
+#char-sprite{position:absolute;width:60px;height:84px;
+  z-index:20;pointer-events:none;
+  filter:drop-shadow(0 2px 4px rgba(0,0,0,.65));
+  transition:left .24s linear,top .24s linear;
+  display:none;transform:translateZ(0);backface-visibility:hidden;will-change:left,top}
+#char-sprite img{width:100%;height:100%;object-fit:contain;display:block;transform-origin:50% 90%;backface-visibility:hidden}
+#char-sprite[data-sp="walk1"] img{animation:charWalkA .32s ease-in-out infinite alternate}
+#char-sprite[data-sp="walk2"] img{animation:charWalkB .32s ease-in-out infinite alternate}
+#char-sprite[data-sp="jump"] img{animation:charJump .48s ease-in-out infinite}
+#char-sprite[data-sp="spin"] img{animation:charSpin .72s linear infinite}
+#char-sprite[data-sp="land"] img{animation:charLand .18s ease-out 1}
+@keyframes charWalkA{0%{transform:translateY(0)}100%{transform:translateY(-2px)}}
+@keyframes charWalkB{0%{transform:translateY(-2px)}100%{transform:translateY(0)}}
+@keyframes charJump{0%,100%{transform:translateY(0)}50%{transform:translateY(-18%)}}
 @keyframes charSpin{0%{transform:rotate(0)}100%{transform:rotate(360deg)}}
-@keyframes charLand{0%{transform:scale(1.08,.92)}100%{transform:scale(1,1)}}
+@keyframes charLand{0%{transform:scale(1.04,.96)}100%{transform:scale(1,1)}}
+/* 低動畫/Edge相容模式 */
+body.lowfx #char-sprite{transition:none !important;filter:none !important;box-shadow:none !important;will-change:auto !important}
+body.lowfx #char-sprite img{animation:none !important;transform:none !important}
+body.lowfx #center-char{animation:none !important}
+body.lowfx .cell{transition:none !important}
+body.lowfx .btn-gold,body.lowfx .btn-sub{transition:none !important}
+body.lowfx .bg-fx-layer{display:none !important}
+body.lowfx #msg{animation:none !important}
 
 /* ===== CONTROLS ===== */
 #controls{display:flex;flex-wrap:wrap;align-items:center;
@@ -313,7 +321,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 #v3-alert-box{background:#1a1a2e;border:1px solid #666;border-radius:14px;padding:22px 26px;max-width:380px;text-align:center}
 #v3-alert-title{color:#FFD93D;font-size:1.05rem;margin-bottom:10px}
 #v3-alert-body{color:#ddd;font-size:.88rem;line-height:1.6;margin-bottom:16px}
-/* ===== v3.32 新手引导（手把手）：分步高亮 + 等待点击后推进 ===== */
+/* ===== v3.33 新手引导（手把手）：分步高亮 + 等待点击后推进 ===== */
 #bg-tutorial-overlay{display:none;position:fixed;inset:0;z-index:9997;pointer-events:none;align-items:center;justify-content:center}
 #bg-tutorial-box{background:#1a1a2e;border:1px solid #666;border-radius:14px;padding:22px 26px;max-width:520px;text-align:center;pointer-events:auto}
 #bg-tutorial-title{color:#FFD93D;font-size:1.05rem;margin-bottom:10px}
@@ -452,7 +460,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 <!-- ===== SCREEN 1: ID ===== -->
 <div id="screen-id" class="screen active">
   <div class="glass-card">
-    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.32</span></h2>
+    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.33</span></h2>
     <p>输入论坛 ID 与 UID 开始游戏</p>
     <input id="inp-id" class="inp" type="text" placeholder="论坛 ID" maxlength="50"
       onkeydown="if(event.key==='Enter')s1Confirm()">
@@ -508,7 +516,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 
 <!-- ===== SCREEN 3: MAIN ===== -->
 <div id="screen-main" class="screen">
-  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.32</span></h1>
+  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.33</span></h1>
 
   <div id="player-bar">
     <div id="p-avatar"></div>
@@ -533,6 +541,11 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
   </div>
 
   <div id="controls">
+  <div id="bg-fullscreen-tip" style="display:none;width:100%;max-width:980px;margin:0 auto 6px;padding:8px 10px;border-radius:10px;background:rgba(255,193,7,.14);border:1px solid rgba(255,193,7,.35);color:#ffe9a6;font-size:.82rem;line-height:1.45;text-align:center">
+    建議全螢幕遊玩（F11 / 手機橫向全螢幕），可減少棋盤抖動、疊影與顯示異常。
+    <button onclick="window.bgRequestFullscreen_&&window.bgRequestFullscreen_()" style="margin-left:8px;padding:4px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.12);color:#fff;cursor:pointer;font-size:.78rem">進入全螢幕</button>
+    <button onclick="window.bgDismissFullscreenTip_&&window.bgDismissFullscreenTip_()" style="margin-left:4px;padding:4px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:transparent;color:#ddd;cursor:pointer;font-size:.78rem">知道了</button>
+  </div>
     <div id="dice-btn-row">
       <button class="dbtn sel" id="btn-d4"  onclick="selDice(4)">d4  <span id="n4">×0</span></button>
       <button class="dbtn"     id="btn-d6"  onclick="selDice(6)">d6  <span id="n6">×0</span></button>
@@ -618,7 +631,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
   </div>
 </div>
 
-<!-- ===== TUTORIAL GUIDE (v3.32) ===== -->
+<!-- ===== TUTORIAL GUIDE (v3.33) ===== -->
 <div id="bg-tutorial-overlay" aria-live="polite">
   <div id="bg-tutorial-box">
     <div id="bg-tutorial-title"></div>
@@ -1155,14 +1168,14 @@ function s1Confirm(){
     // 無餘額骰子但有既有資料（雲端找到玩家 / 本地有存檔）→ 直接進入棋盤
     var hasLocalSave = false;
     try{
-      hasLocalSave = !!localStorage.getItem('bgame_v3_' + v) || !!localStorage.getItem('board_game_pos_' + v);
+      hasLocalSave = !!localStorage.getItem('bgame_v3_' + v) || !!localStorage.getItem('bgame_pos_' + v) || !!localStorage.getItem('bgame_rewards_' + v);
     }catch(e){}
     var hasCloudRecord = !!(data && data.ok && data.found);
     if(hasCloudRecord || hasLocalSave){
       window._balanceDice = (data&&data.found) ? {4:data.d4||0,6:data.d6||0,8:data.d8||0,10:data.d10||0,12:data.d12||0} : null;
-      // 若雲端有找到但骰子為0，也用 useBalance 進入（保留存檔/位置/狀態）
+      // 有雲端/本機紀錄就走 useBalance：它會載入本機+觸發雲端 board_state 合併，避免 Edge/新瀏覽器無 localStorage 時顯示空白
       if(window._balanceDice){ useBalance(); return; }
-      // 本地有存檔但雲端沒回餘額：載入本地狀態直接進入
+      // 無骰子餘額物件但有本機/雲端紀錄：仍進主畫面並嘗試拉雲端；先不要把 0 骰子覆蓋回雲端
       G.dice = G.dice || {4:0,6:0,8:0,10:0,12:0};
       G.sel=[4,6,8,10,12].find(t=>G.dice[t]>0)||4;
       G.pos=loadPos(G.userId);
@@ -1171,8 +1184,13 @@ function s1Confirm(){
       buildBoard(); updateDiceUI(); updateBar();
       charMove(G.pos,true); hlCell(G.pos);
       setSp('p-avatar','idle'); setSp('center-char','idle');
-      saveBalance();
+      if([4,6,8,10,12].some(function(t){ return (G.dice[t]||0)>0; })) saveBalance();
       showScreen('screen-main');
+      try{
+        if(typeof fetchBoardStateFromCloud_==='function' && typeof applyCloudBoardState_==='function'){
+          fetchBoardStateFromCloud_().then(function(d){ if(d&&d.ok&&d.found) applyCloudBoardState_(d); }).catch(function(){});
+        }
+      }catch(e){}
       return;
     } else {
       // 真正新玩家/無資料：進入計算骰子並自動讀取
@@ -2927,7 +2945,12 @@ window.__applyPortableSaveData=async function(data){
   if(!data||typeof data!=='object') throw new Error('bad_save');
   var mgData=data.__mg;
   try{ delete data.__mg; }catch(e){}
+  var __curId = (G && G.userId) ? String(G.userId) : '';
+  var __curUid = (G && G.forumUid) ? String(G.forumUid) : '';
   Object.assign(G,data);
+  // 若当前已登入，保留当前身份，避免读档把存档写到别的ID导致“F5后看起来没覆盖”
+  if(__curId){ G.userId = __curId; }
+  if(__curUid){ G.forumUid = __curUid; }
   G.rewards=G.rewards||{seiso:0,feather:0};
   G.rewards.seiso=Math.max(0,Math.min(5000,parseInt(G.rewards.seiso,10)||0));
   G.rewards.feather=Math.max(0,Math.min(2000,parseInt(G.rewards.feather,10)||0));
@@ -2947,8 +2970,16 @@ window.__applyPortableSaveData=async function(data){
       if(typeof saveMG==='function') saveMG(); else if(typeof window.saveMG==='function') window.saveMG();
     }
   }catch(e){}
+  // 标记“读档覆盖锁定”：避免 F5/云端旧资料把手动调低的圈数拉回
+  try{
+    if(typeof window.__setBGImportOverride==='function'){
+      window.__setBGImportOverride({lap: Math.max(0, parseInt(G.lap,10)||0), at: Date.now(), source:'import'});
+    } else if(G.userId) {
+      localStorage.setItem('bgame_import_override_'+G.userId, JSON.stringify({lap:Math.max(0,parseInt(G.lap,10)||0), at:Date.now(), source:'import'}));
+    }
+  }catch(e){}
   try{ saveBalance(); syncBackpack(); }catch(e){ console.warn('cloud save after import failed',e); }
-  try{ if(typeof saveCloudBoardState_==='function') saveCloudBoardState_(); }catch(e){ console.warn('cloud board state save after import failed',e); }
+  try{ if(typeof saveBoardV3ToGAS_==='function') saveBoardV3ToGAS_(); }catch(e){ console.warn('saveBoardV3ToGAS_ after import failed',e); }
   try{
     var es=document.getElementById('chk-effect-skip');
     var ai=document.getElementById('chk-auto-items');
@@ -3246,5 +3277,3 @@ window.__applyPortableSaveData=async function(data){
 <script src="board_game.js"></script>
 </body>
 </html>
-
-
