@@ -1828,7 +1828,7 @@
     G.dice = G.dice || {4:0,6:0,8:0,10:0,12:0};
     G.dice[4]=Math.max(0,parseInt(vals.d4,10)||0); G.dice[6]=Math.max(0,parseInt(vals.d6,10)||0); G.dice[8]=Math.max(0,parseInt(vals.d8,10)||0); G.dice[10]=Math.max(0,parseInt(vals.d10,10)||0); G.dice[12]=Math.max(0,parseInt(vals.d12,10)||0);
     try{ if(window.__setBGImportOverride) window.__setBGImportOverride({lap:G.lap, coins:Math.max(0,parseInt(vals.coins,10)||0), bank:Math.max(0,parseInt(vals.bank,10)||0), at:Date.now(), byAdmin:true}); }catch(e){}
-    try{ if(window.MG){ MG.coins=Math.max(0,parseInt(vals.coins,10)||0); MG.bank=Math.max(0,parseInt(vals.bank,10)||0); MG.lastLap=G.lap; MG.stats=MG.stats||{}; MG.stats.laps=G.lap; if(typeof window.saveMG==='function') window.saveMG(); } }catch(e){}
+    try{ if(window.MG){ MG.coins=Math.max(0,parseInt(vals.coins,10)||0); MG.bank=Math.max(0,parseInt(vals.bank,10)||0); MG.lastLap=G.lap; MG.laps=G.lap; MG.stats=MG.stats||{}; MG.stats.laps=G.lap; if(MG.tasks&&typeof MG.tasks==='object') MG.tasks.laps=G.lap; if(typeof window.saveMG==='function') window.saveMG(); } }catch(e){}
     try{ if(typeof window.bgResetCloudGuard_==='function') window.bgResetCloudGuard_(G.lap); }catch(e){}
     try{ if(window.G){ G.__cloudChecked=true; G.__cloudHasRecord=!!(cloudData&&cloudData.found); G.__cloudStateMerged=true; G.__cloudMergedAt=Date.now(); } }catch(e){}
     try{ if(typeof savePos==='function') savePos(G.userId, G.pos||0); }catch(e){}
@@ -1882,8 +1882,11 @@
       extra.coins = vals.coins; extra.bank = vals.bank; extra.netWorth = vals.coins + vals.bank;
       extra.mg = (extra.mg && typeof extra.mg==='object') ? extra.mg : {};
       extra.mg.coins = vals.coins; extra.mg.bank = vals.bank; extra.mg.lastLap = vals.lap;
+      extra.mg.laps = vals.lap;
       extra.mg.stats = (extra.mg.stats && typeof extra.mg.stats==='object') ? extra.mg.stats : {};
       extra.mg.stats.laps = vals.lap;
+      if(extra.mg.tasks && typeof extra.mg.tasks === 'object') extra.mg.tasks.laps = vals.lap;
+      extra.lap = vals.lap;
       extra._adminOverride = { at: Date.now(), by: String((window.G&&G.userId)||''), reason: reason, values: vals };
 
       var payload = {
@@ -1936,12 +1939,13 @@
         alert('請先登入，才能從雲端拉取資料。');
         return;
       }
-      var ok = confirm('確定要從雲端拉取資料嗎？\n\n這會以雲端較新的資料補回本機（圈數/金幣/銀行/骰子/獎勵/狀態/位置等），不會清空本機其他欄位。\n\n若你剛手動讀檔調低圈數，這次拉取會清除「讀檔覆蓋鎖定」並以雲端/本機較高值為準。');
+      var ok = confirm('確定要從雲端拉取資料嗎？\n\n預設模式：以雲端/本機「較大值」合併（圈數/金幣/銀行/骰子/獎勵等），避免覆蓋較新進度。\n\n若你剛手動讀檔調低圈數，這次拉取會清除「讀檔覆蓋鎖定」。\n\n按「確定」後可再選擇是否改為「強制以雲端為準（可調低）」。');
       if(!ok) return;
+      var forceCloud = confirm('要「強制以雲端為準」嗎？\n\n【確定】= 強制以雲端資料覆蓋本機（可調低圈數/金幣/銀行/骰子/位置/凍結等，適合管理員已修正雲端時使用）\n【取消】= 一般合併（取較大值，不調低）');
       try{ if(typeof window.__clearBGImportOverride==='function') window.__clearBGImportOverride(); }catch(e){}
       try{ if(typeof window.bgResetCloudGuard_==='function') window.bgResetCloudGuard_(Math.max(0,parseInt(G.lap,10)||0)); }catch(e){}
       try{ if(window.G){ G.__cloudStateMerged = false; G.__cloudChecked = false; } }catch(e){}
-      if(typeof window.showV3Alert_==='function') window.showV3Alert_('☁️ 正在從雲端拉取', '正在讀取雲端資料，請稍候…');
+      if(typeof window.showV3Alert_==='function') window.showV3Alert_('☁️ 正在從雲端拉取', '正在讀取雲端資料，請稍候…' + (forceCloud ? '\n（模式：強制以雲端為準）' : '\n（模式：取較大值合併）'));
       var data = await (window.fetchBoardStateFromCloud_ ? window.fetchBoardStateFromCloud_() : Promise.reject(new Error('cloud fetch unavailable')));
       try{ if(typeof window.closeV3Alert_==='function') window.closeV3Alert_(); }catch(e){}
       if(!data || !data.ok || !data.found || !data.row){
@@ -1951,40 +1955,52 @@
       }
       var r = data.row || {};
       var ex = r.extra || {};
-      // 数值类：取较大值（仅覆盖较低数据）
+      // 数值类：預設取較大值；forceCloud 時以雲端為準（可調低）
       var cloudLap = Math.max(0, parseInt(r.lap,10)||0);
       var localLap = Math.max(0, parseInt(G.lap,10)||0);
-      G.lap = Math.max(localLap, cloudLap);
+      var pickNum = function(cloudVal, localVal, fallback){
+        var cv = (cloudVal!=null && !isNaN(parseInt(cloudVal,10))) ? parseInt(cloudVal,10) : null;
+        var lv = (localVal!=null && !isNaN(parseInt(localVal,10))) ? parseInt(localVal,10) : (fallback||0);
+        if(forceCloud) return (cv==null ? lv : cv);
+        if(cv==null) return lv;
+        return Math.max(lv, cv);
+      };
+      G.lap = forceCloud ? cloudLap : Math.max(localLap, cloudLap);
       if(ex.pos != null && !isNaN(parseInt(ex.pos,10))){
         var cPos = Math.max(0, Math.min((typeof BOARD!=='undefined'?BOARD.length-1:27), parseInt(ex.pos,10)||0));
         // 若云端圈数更高或相同且位置有效，用云端位置；若云端明显更旧则保留本地
-        if(cloudLap > localLap) G.pos = cPos;
+        if(forceCloud) G.pos = cPos;
+        else if(cloudLap > localLap) G.pos = cPos;
         else if(cloudLap === localLap) G.pos = (localLap===0 && (G.pos||0)>0 && cPos===0) ? (G.pos||0) : cPos;
+      } else if(forceCloud && r.pos != null && !isNaN(parseInt(r.pos,10))){
+        G.pos = Math.max(0, Math.min((typeof BOARD!=='undefined'?BOARD.length-1:27), parseInt(r.pos,10)||0));
       }
-      if(ex.frozen != null){ var cf = Math.max(0, parseInt(ex.frozen,10)||0); if(cloudLap >= localLap) G.frozen = cf; }
-      if(ex.frozenAt != null && cloudLap >= localLap) G.frozenAt = parseInt(ex.frozenAt,10)||0;
+      if(ex.frozen != null){ var cf = Math.max(0, parseInt(ex.frozen,10)||0); if(forceCloud || cloudLap >= localLap) G.frozen = cf; }
+      if(ex.frozenAt != null && (forceCloud || cloudLap >= localLap)) G.frozenAt = parseInt(ex.frozenAt,10)||0;
       if(ex.frozenForumBaseline && typeof ex.frozenForumBaseline==='object') G.frozenForumBaseline = ex.frozenForumBaseline;
       if(ex.dice && typeof ex.dice==='object'){
         var dkeys=['4','6','8','10','12'];
-        dkeys.forEach(function(k){ var cv=parseInt(ex.dice[k],10)||0; var lv=parseInt((G.dice||{})[k],10)||0; if(!G.dice) G.dice={4:0,6:0,8:0,10:0,12:0}; G.dice[k]=Math.max(cv, lv); });
+        dkeys.forEach(function(k){ var cv=parseInt(ex.dice[k],10)||0; var lv=parseInt((G.dice||{})[k],10)||0; if(!G.dice) G.dice={4:0,6:0,8:0,10:0,12:0}; G.dice[k]= forceCloud ? cv : Math.max(cv, lv); });
+      } else if(forceCloud){
+        G.dice = {4:0,6:0,8:0,10:0,12:0};
       }
       if(Array.isArray(ex.backpack)){
         // 背包难以逐项比大小：若云端圈数/进度更高则用云端；否则保留本地较多的一方
-        if(cloudLap > localLap || (cloudLap===localLap && ex.backpack.length > (G.backpack||[]).length)) G.backpack = ex.backpack;
+        if(forceCloud || cloudLap > localLap || (cloudLap===localLap && ex.backpack.length > (G.backpack||[]).length)) G.backpack = ex.backpack;
       }
       if(ex.rewards && typeof ex.rewards==='object'){
         G.rewards = G.rewards || {seiso:0,feather:0};
-        G.rewards.seiso = Math.max(parseInt(G.rewards.seiso,10)||0, parseInt(ex.rewards.seiso,10)||0);
-        G.rewards.feather = Math.max(parseInt(G.rewards.feather,10)||0, parseInt(ex.rewards.feather,10)||0);
+        G.rewards.seiso = forceCloud ? (parseInt(ex.rewards.seiso,10)||0) : Math.max(parseInt(G.rewards.seiso,10)||0, parseInt(ex.rewards.seiso,10)||0);
+        G.rewards.feather = forceCloud ? (parseInt(ex.rewards.feather,10)||0) : Math.max(parseInt(G.rewards.feather,10)||0, parseInt(ex.rewards.feather,10)||0);
       }
       if(ex.forumRemainder && typeof ex.forumRemainder==='object'){
         G.forumRemainder = G.forumRemainder || {replies:0,citations:0};
-        G.forumRemainder.replies = Math.max(parseInt(G.forumRemainder.replies,10)||0, parseInt(ex.forumRemainder.replies,10)||0);
-        G.forumRemainder.citations = Math.max(parseInt(G.forumRemainder.citations,10)||0, parseInt(ex.forumRemainder.citations,10)||0);
+        G.forumRemainder.replies = forceCloud ? (parseInt(ex.forumRemainder.replies,10)||0) : Math.max(parseInt(G.forumRemainder.replies,10)||0, parseInt(ex.forumRemainder.replies,10)||0);
+        G.forumRemainder.citations = forceCloud ? (parseInt(ex.forumRemainder.citations,10)||0) : Math.max(parseInt(G.forumRemainder.citations,10)||0, parseInt(ex.forumRemainder.citations,10)||0);
       }
-      if(ex.forumCreditedByDay && typeof ex.forumCreditedByDay==='object') G.forumCreditedByDay = Object.assign({}, ex.forumCreditedByDay, G.forumCreditedByDay||{});
-      if(ex.rollCount!=null) G.rollCount = Math.max(parseInt(G.rollCount,10)||0, parseInt(ex.rollCount,10)||0);
-      if(ex.moveCount!=null) G.moveCount = Math.max(parseInt(G.moveCount,10)||0, parseInt(ex.moveCount,10)||0);
+      if(ex.forumCreditedByDay && typeof ex.forumCreditedByDay==='object') G.forumCreditedByDay = Object.assign({}, ex.forumCreditedByDay, forceCloud ? {} : (G.forumCreditedByDay||{}));
+      if(ex.rollCount!=null) G.rollCount = forceCloud ? (parseInt(ex.rollCount,10)||0) : Math.max(parseInt(G.rollCount,10)||0, parseInt(ex.rollCount,10)||0);
+      if(ex.moveCount!=null) G.moveCount = forceCloud ? (parseInt(ex.moveCount,10)||0) : Math.max(parseInt(G.moveCount,10)||0, parseInt(ex.moveCount,10)||0);
       // medals/unlocked 等进度（取更高/已解锁）
       var cloudMedals = (ex.medals && typeof ex.medals==='object') ? ex.medals : ((r.medals && typeof r.medals==='object') ? r.medals : null);
       // 兼容旧格式：extra 本身像 medals
@@ -1999,38 +2015,51 @@
         G._v3Unlocked = G._v3Unlocked || {};
         Object.keys(ex.unlocked).forEach(function(k){ if(ex.unlocked[k]) G._v3Unlocked[k] = true; });
       }
-      // MG 合并（取较高）
+      // MG 合并（預設取較高；forceCloud 以雲端為準，可調低）
       try{
         if(ex.mg && window.MG){
           var mg = ex.mg;
-          if(typeof mg.coins!=='undefined' && window.MG) { /* handled via __mergeMGPortableData */ }
-          if(typeof window.__mergeMGPortableData==='function') window.__mergeMGPortableData(mg);
+          if(typeof window.__mergeMGPortableData==='function') window.__mergeMGPortableData(mg, {preferLocal: !!forceCloud});
         }
-        // 额外确保 coins/bank/lastLap 不被拉低（同时兼容云端顶层字段 r.coins/r.bank + rank 表）
         if(window.MG){
           var topCoins = (r.coins!=null && r.coins!=='') ? parseInt(r.coins,10) : NaN;
           var topBank  = (r.bank!=null  && r.bank!=='')  ? parseInt(r.bank,10)  : NaN;
-          if(ex.mg && ex.mg.coins!=null) MG.coins = Math.max(parseInt(MG.coins,10)||0, parseInt(ex.mg.coins,10)||0);
-          if(ex.mg && ex.mg.bank!=null)  MG.bank  = Math.max(parseInt(MG.bank,10)||0,  parseInt(ex.mg.bank,10)||0);
-          if(!isNaN(topCoins)) MG.coins = Math.max(parseInt(MG.coins,10)||0, topCoins);
-          if(!isNaN(topBank))  MG.bank  = Math.max(parseInt(MG.bank,10)||0,  topBank);
+          var exCoins = (ex.mg && ex.mg.coins!=null && !isNaN(parseInt(ex.mg.coins,10))) ? parseInt(ex.mg.coins,10) : NaN;
+          var exBank  = (ex.mg && ex.mg.bank!=null  && !isNaN(parseInt(ex.mg.bank,10)))  ? parseInt(ex.mg.bank,10)  : NaN;
+          if(forceCloud){
+            if(!isNaN(topCoins)) MG.coins = topCoins; else if(!isNaN(exCoins)) MG.coins = exCoins;
+            if(!isNaN(topBank))  MG.bank  = topBank;  else if(!isNaN(exBank))  MG.bank  = exBank;
+          } else {
+            if(!isNaN(exCoins)) MG.coins = Math.max(parseInt(MG.coins,10)||0, exCoins);
+            if(!isNaN(exBank))  MG.bank  = Math.max(parseInt(MG.bank,10)||0,  exBank);
+            if(!isNaN(topCoins)) MG.coins = Math.max(parseInt(MG.coins,10)||0, topCoins);
+            if(!isNaN(topBank))  MG.bank  = Math.max(parseInt(MG.bank,10)||0,  topBank);
+          }
           // 再从排行榜/进度表拉 coins/bank（用户手动改试算表时通常在这里）
           try{
             var cb = await (window.fetchCloudCoinsBank_ ? window.fetchCloudCoinsBank_() : null);
             if(cb){
-              if(cb.coins!=null) MG.coins = Math.max(parseInt(MG.coins,10)||0, parseInt(cb.coins,10)||0);
-              if(cb.bank!=null)  MG.bank  = Math.max(parseInt(MG.bank,10)||0,  parseInt(cb.bank,10)||0);
+              if(forceCloud){
+                if(cb.coins!=null && !isNaN(parseInt(cb.coins,10))) MG.coins = parseInt(cb.coins,10);
+                if(cb.bank!=null  && !isNaN(parseInt(cb.bank,10)))  MG.bank  = parseInt(cb.bank,10);
+              } else {
+                if(cb.coins!=null) MG.coins = Math.max(parseInt(MG.coins,10)||0, parseInt(cb.coins,10)||0);
+                if(cb.bank!=null)  MG.bank  = Math.max(parseInt(MG.bank,10)||0,  parseInt(cb.bank,10)||0);
+              }
             }
           }catch(e){}
-          if(MG.stats && ex.mg && ex.mg.stats){
-            ['rolls','laps','spins','coinsEarned'].forEach(function(k){ MG.stats[k]=Math.max(parseInt(MG.stats[k],10)||0, parseInt((ex.mg.stats||{})[k],10)||0); });
-          }
-          MG.lastLap = Math.max(parseInt(MG.lastLap,10)||0, parseInt(G.lap,10)||0, cloudLap);
+          MG.lastLap = forceCloud ? cloudLap : Math.max(parseInt(MG.lastLap,10)||0, cloudLap);
+          MG.laps = forceCloud ? cloudLap : Math.max(parseInt(MG.laps,10)||0, cloudLap);
+          MG.stats = MG.stats || {};
+          MG.stats.laps = forceCloud ? cloudLap : Math.max(parseInt(MG.stats.laps,10)||0, cloudLap);
+          if(MG.tasks && typeof MG.tasks==='object') MG.tasks.laps = forceCloud ? cloudLap : Math.max(parseInt(MG.tasks.laps,10)||0, cloudLap);
           if(typeof window.saveMG==='function') window.saveMG();
         }
       }catch(e){}
-
-      // 保存到本地缓存
+      if(forceCloud){
+        try{ if(window.__setBGImportOverride) window.__setBGImportOverride({lap:Math.max(0,parseInt(G.lap,10)||0), coins:(window.MG?Math.max(0,parseInt(MG.coins,10)||0):0), bank:(window.MG?Math.max(0,parseInt(MG.bank,10)||0):0), at:Date.now(), byForceCloud:true}); }catch(e){}
+        try{ if(typeof window.bgResetCloudGuard_==='function') window.bgResetCloudGuard_(Math.max(0,parseInt(G.lap,10)||0)); }catch(e){}
+      }
       try{ if(typeof savePos==='function') savePos(G.userId, G.pos||0); }catch(e){}
       try{ if(typeof saveV3State_==='function') saveV3State_(); }catch(e){}
       try{ if(typeof saveBalance==='function') saveBalance(); }catch(e){}
@@ -2047,7 +2076,8 @@
       try{ updateLapUI_(); updateMultUI_(); renderRewardPanel_(); renderWarmthBar_(); updateForumRemainderUI_(); }catch(e){}
       try{ if(typeof renderAll==='function') renderAll(); }catch(e){}
 
-      var msg = '已从云端拉取并合并完成。\n圈数：'+(G.lap||0)+'\n金币：'+(window.MG? (parseInt(MG.coins,10)||0) : '-')+' / 银行：'+(window.MG? (parseInt(MG.bank,10)||0):'-')+'\n位置：'+(G.pos||0);
+      var _modeText2 = (typeof forceCloud!=='undefined' && forceCloud) ? '（強制以雲端為準，可調低）' : '（取較大值合併）';
+      var msg = '已从云端拉取并套用完成 '+_modeText2+'。\n圈数：'+(G.lap||0)+'\n金币：'+(window.MG? (parseInt(MG.coins,10)||0) : '-')+' / 银行：'+(window.MG? (parseInt(MG.bank,10)||0):'-')+'\n位置：'+(G.pos||0);
       if(typeof window.showV3Alert_==='function') await window.showV3Alert_('✅ 云端拉取完成', msg.replace(/\n/g,'<br>'));
       else alert(msg);
     }catch(err){
