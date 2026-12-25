@@ -190,32 +190,36 @@
     G.lap = (G.lap || 0) + 1;
     var lap = G.lap;
     updateLapUI_();
+    var parts = [];
     if(lap === 5 && !G.medals.permCurrent){
       G.medals.permCurrent = true;
-      addMedalLog_('永久本期勋章', '🏅');
+      addMedalLog_('永久本期勋章', 'lap5');
       try{ if(typeof window.noteMGTotal_ === 'function') window.noteMGTotal_('medalCurrentPermanent', 1); }catch(e){}
-      showV3Alert_('🏅 圈数奖励', '完成第 <b>5</b> 圈！获得<strong>永久本期勋章</strong>。');
+      parts.push('🏅 恭喜抵達第 <b>5</b> 圈！獲得<strong>永久本期勳章</strong>。');
     }
     if(LAP_MILESTONES.indexOf(lap) >= 0 && lap !== 5){
       G.medals.legacyChances = (G.medals.legacyChances || 0) + 1;
-      addMedalLog_('往期勋章兑换机会 ×1', '🎖');
-      showV3Alert_('🎖 圈数奖励', '完成第 <b>' + lap + '</b> 圈！获得<strong>往期勋章兑换机会</strong>一次。');
+      addMedalLog_('往期勋章兌換卷 +1', 'lap'+lap);
+      parts.push('🎁 恭喜抵達第 <b>' + lap + '</b> 圈！獲得<strong>往期勋章兌換卷</strong>一張。');
     }
     if(lap >= 5 && lap % 5 === 0){
       shuffleBoardEffects_();
-      showV3Alert_('🔄 地图变动', '第 <b>' + lap + '</b> 圈：所有格子效果必定换位；奖励数值必定增减（不低于初始值）；跳转/退后/冻结数值必定变化！');
+      parts.push('🎲 第 <b>' + lap + '</b> 圈：棋盤獎勵/懲罰格子已重新洗牌，數值也重新隨機（不改格子數量與類型）。');
     }
     if(lap === 5){
       G._v3Unlocked.mult2 = true;
       G._v3Unlocked.dice68 = true;
-      showV3Alert_('⚡ 功能解锁', '第 5 圈起：可使用骰子倍数 x2～x5；地图有机会掉落 d6/d8。');
+      parts.push('🔓 第 5 圈起：可使用骰子倍數 x2～x5；地圖新增出現 d6/d8。');
       updateMultUI_();
     }
     if(lap === 10){
       G._v3Unlocked.multHigh = true;
       G._v3Unlocked.dice1012 = true;
-      showV3Alert_('⚡ 功能解锁', '第 10 圈起：解锁 x8/x10/x12/x15；地图有机会掉落 d10/d12。');
+      parts.push('🔓 第 10 圈起：開放 x8/x10/x12/x15；地圖新增出現 d10/d12。');
       updateMultUI_();
+    }
+    if(parts.length){
+      showV3Alert_('🎉 圈數里程碑', parts.join('<br><br>'));
     }
     saveV3State_();
   }
@@ -289,16 +293,12 @@
       eff.jump_to = target;
       eff.name = '跳→' + target;
       eff.desc = '跳到格子' + target;
-    } else if(eff.type === '惩罚' && eff.steps != null){
-      var mag = Math.abs(parseInt(eff.steps, 10) || 0) + randInt_(2, 8);
-      eff.steps = -mag;
-      eff.name = '退后' + mag + '格';
-      eff.desc = '退后' + mag + '格';
     } else if(eff.type === '冻结'){
-      var freeze = (parseInt(eff.freeze, 10) || 1) + randInt_(2, 8);
+      var maxF = 1 + Math.floor(Math.max(0, parseInt(G.lap,10)||0) / 5);
+      var freeze = randInt_(1, Math.max(1, maxF));
       eff.freeze = freeze;
-      eff.name = '冻结' + freeze;
-      eff.desc = '冻结' + freeze + '回合，可消耗骰子解冻';
+      eff.name = '❄️ 冻结' + freeze;
+      eff.desc = '冻结' + freeze + '回合（可用保暖符/回覆/引用解除）';
     }
   }
 
@@ -1342,10 +1342,14 @@
   applyCell = function(cell, dice, raw, result){
     if(cell.type === '奖励' && Math.random() < 0.08) addWarmthCharm_();
     rollRewardDiceDrop_();
-    var em = G._v3EffectMult || 1;
+        var em = G._v3EffectMult || 1;
     var c = cell;
-    if(em > 1 && cell.type === '冻结'){
-      c = Object.assign({}, cell, { freeze: (cell.freeze || 1) * em });
+    // 冻结不随倍数放大：依格子/圈数规则决定回合数（至少1）
+    if(cell.type === '冻结'){
+      var maxF = 1 + Math.floor(Math.max(0, parseInt(G.lap,10)||0) / 5);
+      var baseF = Math.max(1, parseInt(cell.freeze,10) || 1);
+      var capped = Math.min(baseF, Math.max(1, maxF));
+      c = Object.assign({}, cell, { freeze: capped });
     }
     _origApplyCell(c, dice, raw, result);
     // 倍数要保留到奖励/惩罚弹窗点确认时；结束时再由 endTurn 清理。
@@ -3306,10 +3310,10 @@
           lapEvent(_mLap, _gLap);
           saveMG();
         } else {
-          // G.lap 落后于存档（例如状态恢复异常）— 以存档为准，不倒退
-          MG.lastLap = _mLap;
-          G.lap = _mLap;
-          try{ if(typeof window.saveV3State_==='function') window.saveV3State_(); }catch(e){}
+          // G.lap 比 MG.lastLap 小：以 G.lap（棋盤存檔/管理員修正）為準，向下同步 MG，不把 G.lap 拉高
+          MG.lastLap = _gLap;
+          if(MG.stats) MG.stats.laps = _gLap;
+          if(MG.tasks && typeof MG.tasks==='object') MG.tasks.laps = _gLap;
           saveMG();
           try{ if(typeof window.updateLapUI_==='function') window.updateLapUI_(); else if(typeof updateLapUI_==='function') updateLapUI_(); }catch(e){}
           try{ if(typeof window.renderRewardPanel_==='function') window.renderRewardPanel_(); }catch(e){}
