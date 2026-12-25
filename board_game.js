@@ -3096,10 +3096,16 @@
       signCheck: MG.signCheck || {date:'', count:0}
     };
   };
-  function mergeMGPortableData_(o){
+  function mergeMGPortableData_(o, opt){
     if(!o || typeof o !== 'object') return;
-    MG.coins = Math.max(parseInt(MG.coins,10)||0, parseInt(o.coins,10)||0);
-    MG.bank = Math.max(parseInt(MG.bank,10)||0, parseInt(o.bank,10)||0);
+    var preferLocal = !!(opt && opt.preferLocal);
+    if(preferLocal){
+      if(o.coins!=null && isFinite(parseInt(o.coins,10))) MG.coins = Math.max(0, parseInt(o.coins,10)||0);
+      if(o.bank!=null && isFinite(parseInt(o.bank,10))) MG.bank = Math.max(0, parseInt(o.bank,10)||0);
+    } else {
+      MG.coins = Math.max(parseInt(MG.coins,10)||0, parseInt(o.coins,10)||0);
+      MG.bank = Math.max(parseInt(MG.bank,10)||0, parseInt(o.bank,10)||0);
+    }
     MG.lastSign = MG.lastSign || o.lastSign || '';
     MG.lastSpin = MG.lastSpin || o.lastSpin || '';
     MG.signStreak = Math.max(parseInt(MG.signStreak,10)||0, parseInt(o.signStreak,10)||0);
@@ -3121,7 +3127,12 @@
     var inStats = Object.assign({}, baseStats, (o.stats && typeof o.stats==='object')?o.stats:{});
     MG.stats = Object.assign({}, baseStats, MG.stats || {});
     Object.keys(baseStats).forEach(function(k){ MG.stats[k] = Math.max(parseInt(MG.stats[k],10)||0, parseInt(inStats[k],10)||0); });
-    MG.lastLap = Math.max((typeof MG.lastLap==='number'?MG.lastLap:(G.lap||0)), (typeof o.lastLap==='number'?o.lastLap:0), (G.lap||0));
+    if(preferLocal){
+      if(typeof o.lastLap==='number') MG.lastLap = Math.max(0, parseInt(o.lastLap,10)||0);
+      else MG.lastLap = Math.max(0, parseInt(G.lap,10)||0);
+    } else {
+      MG.lastLap = Math.max((typeof MG.lastLap==='number'?MG.lastLap:(G.lap||0)), (typeof o.lastLap==='number'?o.lastLap:0), (G.lap||0));
+    }
     var inRT = (o.rewardTotals && typeof o.rewardTotals === 'object') ? o.rewardTotals : {};
     MG.rewardTotals = Object.assign({}, EMPTY_REWARD_TOTALS, MG.rewardTotals || {});
     Object.keys(EMPTY_REWARD_TOTALS).forEach(function(k){ MG.rewardTotals[k] = Math.max(parseInt(MG.rewardTotals[k],10)||0, parseInt(inRT[k],10)||0); });
