@@ -1752,7 +1752,9 @@
   };
 
   async function bgAdminFetchCloudState_(targetId){
-    var r = await _mgJsonp({action:'board_state', user_id:String(targetId||''), id:String(targetId||'')}, 15000);
+    var _jsonp = (typeof _bgGasJsonp_==='function') ? _bgGasJsonp_ : (typeof _mgJsonp==='function' ? _mgJsonp : null);
+    if(!_jsonp) throw new Error('no_jsonp_helper');
+    var r = await _jsonp({action:'board_state', user_id:String(targetId||''), id:String(targetId||'')}, 15000);
     if(!r || !r.ok) throw new Error((r&&r.error)||'cloud_read_failed');
     return r;
   }
@@ -1907,7 +1909,9 @@
 
       var resp = null;
       try {
-        resp = await _mgJsonp(payload, 20000);
+        var _jsonp2 = (typeof _bgGasJsonp_==='function') ? _bgGasJsonp_ : (typeof _mgJsonp==='function' ? _mgJsonp : null);
+      if(!_jsonp2) throw new Error('no_jsonp_helper');
+      resp = await _jsonp2(payload, 20000);
       } catch(e) {
         // fallback: Image beacon (no response) — 只在 JSONP 失敗時提示
         throw e;
