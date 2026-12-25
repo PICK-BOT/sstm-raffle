@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>大富翁走格子 v3.31 - SSTM</title>
+<title>大富翁走格子 v3.32 - SSTM</title>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -43,9 +43,10 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 .glass-card p{font-size:.85rem;opacity:.7;margin-bottom:18px}
 
 /* ===== INPUTS ===== */
-.inp{width:100%;padding:11px 14px;font-size:1rem;background:rgba(255,255,255,.1);
-  border:2px solid rgba(255,255,255,.25);border-radius:10px;color:#fff;
-  outline:none;text-align:center;margin-bottom:12px}
+.inp{width:100%;padding:11px 14px;font-size:1rem;background:rgba(0,0,0,.35);
+  border:2px solid rgba(255,255,255,.55);border-radius:10px;color:#fff;
+  outline:none;text-align:center;margin-bottom:12px;font-weight:600}
+.inp::placeholder{color:rgba(255,255,255,.72);font-weight:400}
 .inp:focus{border-color:#FFD93D}
 .input-row{display:flex;align-items:center;gap:8px;margin-bottom:12px}
 .input-row label{min-width:80px;font-size:.88rem;color:rgba(255,255,255,.8);text-align:left}
@@ -312,7 +313,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 #v3-alert-box{background:#1a1a2e;border:1px solid #666;border-radius:14px;padding:22px 26px;max-width:380px;text-align:center}
 #v3-alert-title{color:#FFD93D;font-size:1.05rem;margin-bottom:10px}
 #v3-alert-body{color:#ddd;font-size:.88rem;line-height:1.6;margin-bottom:16px}
-/* ===== v3.31 新手引导（手把手）：分步高亮 + 等待点击后推进 ===== */
+/* ===== v3.32 新手引导（手把手）：分步高亮 + 等待点击后推进 ===== */
 #bg-tutorial-overlay{display:none;position:fixed;inset:0;z-index:9997;pointer-events:none;align-items:center;justify-content:center}
 #bg-tutorial-box{background:#1a1a2e;border:1px solid #666;border-radius:14px;padding:22px 26px;max-width:520px;text-align:center;pointer-events:auto}
 #bg-tutorial-title{color:#FFD93D;font-size:1.05rem;margin-bottom:10px}
@@ -451,7 +452,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 <!-- ===== SCREEN 1: ID ===== -->
 <div id="screen-id" class="screen active">
   <div class="glass-card">
-    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.31</span></h2>
+    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.32</span></h2>
     <p>输入论坛 ID 与 UID 开始游戏</p>
     <input id="inp-id" class="inp" type="text" placeholder="论坛 ID" maxlength="50"
       onkeydown="if(event.key==='Enter')s1Confirm()">
@@ -507,7 +508,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
 
 <!-- ===== SCREEN 3: MAIN ===== -->
 <div id="screen-main" class="screen">
-  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.31</span></h1>
+  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.32</span></h1>
 
   <div id="player-bar">
     <div id="p-avatar"></div>
@@ -522,7 +523,8 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
       <div id="p-net">🏦 0</div>
     </div>
     <div id="freeze-badge">❄ 冻结 <span id="freeze-n">0</span> 回</div>
-    <button id="bg-logout-btn" type="button" onclick="bgLogout_()" style="margin-left:auto;background:rgba(255,255,255,.08);color:#ffdede;border:1px solid rgba(255,120,120,.35);border-radius:10px;padding:6px 10px;font-size:.75rem;cursor:pointer;">登出</button>
+    <button id="bg-cloud-pull-btn" type="button" onclick="bgPullFromCloud_()" style="margin-left:auto;background:rgba(120,200,255,.10);color:#d7f1ff;border:1px solid rgba(120,200,255,.35);border-radius:10px;padding:6px 10px;font-size:.75rem;cursor:pointer;">☁️ 从云端拉取资料</button>
+    <button id="bg-logout-btn" type="button" onclick="bgLogout_()" style="margin-left:8px;background:rgba(255,255,255,.08);color:#ffdede;border:1px solid rgba(255,120,120,.35);border-radius:10px;padding:6px 10px;font-size:.75rem;cursor:pointer;">登出</button>
   </div>
 
   <div id="board-wrap">
@@ -616,7 +618,7 @@ body{background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);min-height:100vh
   </div>
 </div>
 
-<!-- ===== TUTORIAL GUIDE (v3.31) ===== -->
+<!-- ===== TUTORIAL GUIDE (v3.32) ===== -->
 <div id="bg-tutorial-overlay" aria-live="polite">
   <div id="bg-tutorial-box">
     <div id="bg-tutorial-title"></div>
