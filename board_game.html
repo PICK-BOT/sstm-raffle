@@ -2938,7 +2938,17 @@ window.__applyPortableSaveData=async function(data){
   try{ savePos(G.userId,G.pos||0); saveRewards_(G.userId); }catch(e){}
   try{ if(typeof saveV3State_==='function') saveV3State_(); else localStorage.setItem('bgame_v3_'+G.userId, JSON.stringify({lap:G.lap,forumRemainder:G.forumRemainder,medals:G.medals,forumUid:G.forumUid})); }catch(e){}
   try{ if(mgData && window.__applyMGPortableData) window.__applyMGPortableData(mgData); }catch(e){ console.warn('money save import failed',e); }
+  // 读档后强制同步 MG 圈数=G.lap（用户手改可见圈数时要能覆盖）
+  try{
+    if(window.MG){
+      MG.lastLap = Math.max(0, parseInt(G.lap,10)||0);
+      MG.stats = MG.stats || {};
+      MG.stats.laps = Math.max(0, parseInt(G.lap,10)||0);
+      if(typeof saveMG==='function') saveMG(); else if(typeof window.saveMG==='function') window.saveMG();
+    }
+  }catch(e){}
   try{ saveBalance(); syncBackpack(); }catch(e){ console.warn('cloud save after import failed',e); }
+  try{ if(typeof saveCloudBoardState_==='function') saveCloudBoardState_(); }catch(e){ console.warn('cloud board state save after import failed',e); }
   try{
     var es=document.getElementById('chk-effect-skip');
     var ai=document.getElementById('chk-auto-items');
@@ -2987,13 +2997,71 @@ window.__applyPortableSaveData=async function(data){
   }
   function readRowsPayload(rows){
     var state=null, mg=null;
+    var visible={};
     for(var i=0;i<rows.length;i++){
-      if(rows[i][0]!==MARK) continue;
-      if(rows[i][1]==='state_json') state=JSON.parse(rows[i][2]||'{}');
-      else if(rows[i][1]==='mg_json') mg=JSON.parse(rows[i][2]||'{}');
+      var row = rows[i] || [];
+      if(row[0]===MARK){
+        if(row[1]==='state_json') state=JSON.parse(row[2]||'{}');
+        else if(row[1]==='mg_json') mg=JSON.parse(row[2]||'{}');
+        continue;
+      }
+      var cat = String(row[0]||'').trim();
+      var key = String(row[1]||'').trim();
+      var val = row[2];
+      if(!cat || !key || cat==='类别' || cat==='類別') continue;
+      visible[cat+'|'+key] = val;
     }
     if(!state) throw new Error('save_json_not_found');
     if(mg && typeof state==='object') state.__mg=mg;
+    // 让 Excel 可见列的手改值生效（用户常只改可见格，没改 state_json）
+    try{
+      var v = function(c,k){ return visible[c+'|'+k]; };
+      var has = function(c,k){ return Object.prototype.hasOwnProperty.call(visible, c+'|'+k); };
+      var hasAny = function(pairs){ for(var i=0;i<pairs.length;i++){ if(has(pairs[i][0],pairs[i][1])) return pairs[i]; } return null; };
+      var valOf = function(pairs){ var p=hasAny(pairs); return p? v(p[0],p[1]) : undefined; };
+      var num = function(x){ if(x===''||x==null) return null; var n=parseInt(String(x).replace(/[,\s]/g,''),10); return isNaN(n)?null:n; };
+      var txt = function(x){ return String(x==null?'':x).trim(); };
+
+      var p;
+      p = hasAny([['基本','论坛ID'],['基本','論壇ID'],['基本','论坛名称'],['基本','論壇名稱']]);
+      if(p && txt(valOf([p]))) state.userId = txt(valOf([p]));
+      p = hasAny([['基本','论坛UID'],['基本','論壇UID']]);
+      if(p && txt(valOf([p]))) state.forumUid = txt(valOf([p]));
+      p = hasAny([['基本','圈数'],['基本','圈數'],['基本','圈']]);
+      if(p){ var lap=num(valOf([p])); if(lap!=null){
+        state.lap = Math.max(0, lap);
+        state.__mg = state.__mg || mg || {};
+        if(typeof state.__mg === 'object'){
+          state.__mg.lastLap = Math.max(0, lap);
+          state.__mg.stats = state.__mg.stats || {};
+          state.__mg.stats.laps = Math.max(0, lap);
+        }
+      }}
+      p = hasAny([['基本','当前位置'],['基本','當前位置'],['基本','位置']]);
+      if(p){ var pos=num(valOf([p])); if(pos!=null) state.pos = Math.max(0, pos); }
+
+      var dicePairs=[['d4','4'],['d6','6'],['d8','8'],['d10','10'],['d12','12']];
+      dicePairs.forEach(function(dk){
+        var p = hasAny([['骰子',dk[0]],['骰子',dk[1]]]);
+        if(p){ var n=num(valOf([p])); if(n!=null){ state.dice = state.dice || {}; state.dice[dk[1]] = Math.max(0,n); state.dice[dk[0]] = Math.max(0,n); } }
+      });
+      if(state.dice){ ['4','6','8','10','12'].forEach(function(k){ if(state.dice[k]==null && state.dice['d'+k]!=null) state.dice[k]=state.dice['d'+k]; if(state.dice['d'+k]==null && state.dice[k]!=null) state.dice['d'+k]=state.dice[k]; }); }
+
+      p = hasAny([['累计','节操'],['累計','節操'],['累计','節操'],['累計','节操']]);
+      if(p){ var se=num(valOf([p])); if(se!=null){ state.rewards = state.rewards||{}; state.rewards.seiso = Math.max(0,se); } }
+      p = hasAny([['累计','羽毛'],['累計','羽毛']]);
+      if(p){ var fe=num(valOf([p])); if(fe!=null){ state.rewards = state.rewards||{}; state.rewards.feather = Math.max(0,fe); } }
+      p = hasAny([['未兑换','回复'],['未兌換','回覆'],['未兑换','回覆'],['未兌換','回复']]);
+      if(p){ var rr=num(valOf([p])); if(rr!=null){ state.forumRemainder = state.forumRemainder||{}; state.forumRemainder.replies = Math.max(0,rr); } }
+      p = hasAny([['未兑换','被引用'],['未兌換','被引用']]);
+      if(p){ var cc=num(valOf([p])); if(cc!=null){ state.forumRemainder = state.forumRemainder||{}; state.forumRemainder.citations = Math.max(0,cc); } }
+
+      // 可选：金币/银行（若用户在可见行手改）
+      p = hasAny([['基本','金币'],['基本','金幣'],['累计','金币'],['累計','金幣'],['累计','金幣']]);
+      if(p){ var coins=num(valOf([p])); if(coins!=null){ state.__mg = state.__mg || mg || {}; state.__mg.coins = Math.max(0,coins); } }
+      p = hasAny([['基本','银行'],['基本','銀行'],['累计','银行'],['累計','銀行'],['累计','銀行']]);
+      if(p){ var bank=num(valOf([p])); if(bank!=null){ state.__mg = state.__mg || mg || {}; state.__mg.bank = Math.max(0,bank); } }
+    }catch(e){ console.warn('visible row merge failed', e); }
     return state;
   }
   function readPayload(text){
@@ -3033,10 +3101,29 @@ window.__applyPortableSaveData=async function(data){
           var text=await file.text();
           data=readPayload(text);
         }
+        // 若存档数据低于当前进度，询问是否继续覆盖
+        try{
+          var curLap = Math.max(0, parseInt((window.G&&G.lap)||0,10)||0);
+          var saveLap = Math.max(0, parseInt((data&&data.lap)||0,10)||0);
+          var curCoins = (window.MG?parseInt(MG.coins,10)||0:0);
+          var curBank = (window.MG?parseInt(MG.bank,10)||0:0);
+          var mg = (data && data.__mg && typeof data.__mg==='object') ? data.__mg : null;
+          var saveCoins = mg ? (parseInt(mg.coins,10)||0) : curCoins;
+          var saveBank = mg ? (parseInt(mg.bank,10)||0) : curBank;
+          var lower=[];
+          if(saveLap < curLap) lower.push('圈数：存档 '+saveLap+' < 当前 '+curLap);
+          if(saveCoins < curCoins) lower.push('金币：存档 '+saveCoins+' < 当前 '+curCoins);
+          if(saveBank < curBank) lower.push('银行：存档 '+saveBank+' < 当前 '+curBank);
+          if(lower.length){
+            var ok = confirm('存档中有数据低于当前进度：\n\n' + lower.join('\n') + '\n\n仍要继续覆盖吗？');
+            if(!ok) throw new Error('user_cancelled_import');
+          }
+        }catch(e){ if(e && e.message==='user_cancelled_import') throw e; }
         return window.__applyPortableSaveData(data);
       }).then(function(){
         alert('读档完成：本机记录已复原，并已尝试同步到云端。');
       }).catch(function(e){
+        if(e && e.message==='user_cancelled_import') return;
         console.error(e);
         alert('读档失败：请选择由本游戏「下载游玩存档」导出的 xlsx 文件。');
       });
