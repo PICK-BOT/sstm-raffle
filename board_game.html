@@ -1678,6 +1678,7 @@ function charMove(id,instant){
   var px=cellPx(id);
   var sp=document.getElementById('char-sprite');
   if(!sp) return;
+  sp.style.display='block';
   if(instant){
     sp.style.transition='none';
     sp.style.left=px.x+'px'; sp.style.top=px.y+'px';
