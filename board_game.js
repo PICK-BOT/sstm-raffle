@@ -1760,8 +1760,9 @@
   }
   window.bgAdminLoadCloud_ = async function(){
     try{
-      var target = String((document.getElementById('bg-admin-target')||{}).value||'').trim();
-      if(!target){ bgAdminMsg_('請先輸入目標玩家 ID。', false); return; }
+      var target = String((document.getElementById('bg-admin-target')||{}).value||'').trim() || String((window.G&&G.userId)||'').trim();
+      if(!target){ bgAdminMsg_('請先登入或輸入目標玩家 ID。', false); return; }
+      var tEl=document.getElementById('bg-admin-target'); if(tEl && !tEl.value) tEl.value = target;
       bgAdminMsg_('正在讀取雲端…', true);
       var data = await bgAdminFetchCloudState_(target);
       window.__bgAdminLastCloud = data;
@@ -1844,8 +1845,9 @@
   window.bgAdminApplyCloudToLocal_ = async function(){
     try{
       if(!bgAdminIsMode_()) return;
-      var target = String((document.getElementById('bg-admin-target')||{}).value||'').trim();
-      if(!target){ bgAdminMsg_('請先輸入目標玩家 ID。', false); return; }
+      var target = String((document.getElementById('bg-admin-target')||{}).value||'').trim() || String((window.G&&G.userId)||'').trim();
+      if(!target){ bgAdminMsg_('請先登入或輸入目標玩家 ID。', false); return; }
+      var tEl=document.getElementById('bg-admin-target'); if(tEl && !tEl.value) tEl.value = target;
       if(String((window.G&&G.userId)||'').trim() !== target){ bgAdminMsg_('此操作會改本機畫面，只能對「目前登入中的同一個 ID」使用。請先登入該 ID。', false); return; }
       var vals = bgAdminCollect_();
       var ok = confirm('確定要用這組數值覆蓋本機嗎？\n\n目標：'+target+'\n圈數='+vals.lap+' 位置='+vals.pos+'\n節操='+vals.seiso+' 羽毛='+vals.feather+'\n金幣='+vals.coins+' 銀行='+vals.bank+' 凍結='+vals.frozen+'\n\n此操作允許調低，並會設定讀檔覆蓋鎖定避免被舊雲端拉回。');
@@ -1858,8 +1860,9 @@
   window.bgAdminPushToCloud_ = async function(applyLocal){
     try{
       if(!bgAdminIsMode_()) return;
-      var target = String((document.getElementById('bg-admin-target')||{}).value||'').trim();
-      if(!target){ bgAdminMsg_('請先輸入目標玩家 ID。', false); return; }
+      var target = String((document.getElementById('bg-admin-target')||{}).value||'').trim() || String((window.G&&G.userId)||'').trim();
+      if(!target){ bgAdminMsg_('請先登入或輸入目標玩家 ID。', false); return; }
+      var tEl=document.getElementById('bg-admin-target'); if(tEl && !tEl.value) tEl.value = target;
       var token = String((document.getElementById('bg-admin-key')||{}).value||'').trim();
       if(!token){ bgAdminMsg_('請輸入管理員金鑰（BG_ADMIN_TOKEN）。', false); return; }
       bgAdminSetToken_(token);
