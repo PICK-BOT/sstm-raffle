@@ -10,11 +10,11 @@
  * v3.11：簽到成就追加14天
  * v3.12：追加5種成就系列（探索/存款/持幣/骰子收藏/綜合），獎勵含各面骰子、保暖符、平安符
  * v3.30：追加命運/機會/獎勵格觸發次數成就（各3階段）
- * v3.33：新手引导改为交互式手把手分步高亮（等待点击后继续）
+ * v3.34：新手引导改为交互式手把手分步高亮（等待点击后继续）
  */
 (function(){
   'use strict';
-  var BG_V3_VERSION = 'v3.33';
+  var BG_V3_VERSION = 'v3.34';
   var BG_ACTIVITY_SHEET = '大富翁返乡活跃度';
   var BG_LOGIN_UID_KEY = 'boardGameLoginUid_v1';
   var BG_LOGIN_ID_UID_MAP = 'boardGameIdUidMap_v1';
@@ -452,6 +452,16 @@
     if(row) row.style.display = G.lap >= 5 ? 'flex' : 'none';
   }
 
+  function applyLowFx_(){
+    try{
+      var on = !!G.lowFx;
+      document.body.classList.toggle('lowfx', on);
+      var cb = document.getElementById('chk-lowfx');
+      if(cb) cb.checked = on;
+    }catch(e){}
+  }
+  window.toggleLowFx_ = function(on){ G.lowFx = !!on; applyLowFx_(); try{ saveV3State_(); }catch(e){} };
+
   function saveV3State_(){
     if(!G.userId) return;
     try{
@@ -461,7 +471,7 @@
         forumUid: G.forumUid, unlocked: G._v3Unlocked,
         frozen: G.frozen||0, frozenAt: G.frozenAt||0, frozenForumBaseline: G.frozenForumBaseline||null, pos: G.pos||0, dice: G.dice||{}, backpack: G.backpack||[],
         rewards: G.rewards||{seiso:0,feather:0}, rollCount: G.rollCount||0, moveCount: G.moveCount||0,
-        pending: !!G.pending, autoRoll: !!G.autoRoll, effectSkip: !!G.effectSkip, autoUseItems: !!G.autoUseItems,
+        pending: !!G.pending, autoRoll: !!G.autoRoll, effectSkip: !!G.effectSkip, autoUseItems: !!G.autoUseItems, lowFx: !!G.lowFx,
         diceMult: G.diceMult||1,
         forumTask: G.forumTask || null
       }));
@@ -929,7 +939,55 @@
   window.fffConfirmPartial_ = function(){ window._fffRedeemChoice = 'partial'; fffConfirm(); };
 
   // ── 冻结 ──
+  function sanitizeRuntimeState_(reason){
+    try{
+      var changed = false;
+      var maxLap = 5000;
+      var maxFrozen = 30;
+      var lap = parseInt(G.lap,10);
+      if(isNaN(lap) || lap < 0){ G.lap = 0; changed = true; }
+      else if(lap > maxLap){
+        var backup = {at:Date.now(), reason:String(reason||'sanitize'), before:{lap:G.lap,pos:G.pos,frozen:G.frozen,forumTask:G.forumTask,rollCount:G.rollCount,moveCount:G.moveCount,coins:(window.MG?MG.coins:null),bank:(window.MG?MG.bank:null)}};
+        try{ localStorage.setItem('bgame_last_anomaly_'+(G.userId||'guest'), JSON.stringify(backup)); }catch(e){}
+        G.__anomaly = backup;
+        G.lap = maxLap;
+        changed = true;
+        try{ console.warn('[board_game] anomaly lap clamped', backup); }catch(e){}
+      }
+      if(G.frozen != null){
+        var fr = parseInt(G.frozen,10); if(isNaN(fr) || fr < 0){ G.frozen = 0; changed = true; }
+        else if(fr > 99){ G.frozen = 99; changed = true; }
+        else if(fr !== G.frozen){ G.frozen = fr; changed = true; }
+      }
+      if((parseInt(G.frozen,10)||0) >= 99 && !G.forumTask){
+        G.__anomaly = G.__anomaly || {at:Date.now(), reason:String(reason||'sanitize')};
+        G.__anomaly.frozenBefore = G.frozen;
+        G.frozen = 0; G.frozenAt = 0; G.frozenForumBaseline = null;
+        changed = true;
+        try{ localStorage.setItem('bgame_last_anomaly_'+(G.userId||'guest'), JSON.stringify(G.__anomaly)); }catch(e){}
+        try{ console.warn('[board_game] abnormal frozen(>=99 without task) cleared'); }catch(e){}
+      }
+      if((parseInt(G.frozen,10)||0) > maxFrozen && !G.forumTask){
+        G.__anomaly = G.__anomaly || {at:Date.now(), reason:String(reason||'sanitize')};
+        G.__anomaly.frozenBefore = G.frozen;
+        G.frozen = 0; G.frozenAt = 0; G.frozenForumBaseline = null;
+        changed = true;
+        try{ localStorage.setItem('bgame_last_anomaly_'+(G.userId||'guest'), JSON.stringify(G.__anomaly)); }catch(e){}
+      }
+      if(G.pos != null){
+        var p = parseInt(G.pos,10); var maxPos = (typeof BOARD!=='undefined' && BOARD.length)?BOARD.length-1:27;
+        if(isNaN(p)||p<0) { G.pos=0; changed=true; }
+        else if(p>maxPos){ G.pos = ((p% (maxPos+1)) + (maxPos+1)) % (maxPos+1); changed=true; }
+      }
+      return changed;
+    }catch(e){ return false; }
+  }
+  window.sanitizeRuntimeState_ = sanitizeRuntimeState_;
+  window.getBoardAnomalyBackup_ = function(){ try{ return JSON.parse(localStorage.getItem('bgame_last_anomaly_'+(G.userId||'guest'))||'null'); }catch(e){ return null; } };
+  window.clearBoardAnomalyBackup_ = function(){ try{ localStorage.removeItem('bgame_last_anomaly_'+(G.userId||'guest')); }catch(e){} };
+
   function ensureFrozenMeta_(){
+    sanitizeRuntimeState_('ensureFrozenMeta_');
     var justFrozen = false;
     if(G.frozen > 0 && !G.frozenAt){ G.frozenAt = Date.now(); justFrozen = true; }
     if(G.frozen > 0 && (!G.frozenForumBaseline || typeof G.frozenForumBaseline !== 'object')){
@@ -1566,7 +1624,12 @@
     updateLapUI_(); updateMultUI_(); renderRewardPanel_(); renderWarmthBar_(); updateForumRemainderUI_();
     if(G.frozen>0){ try{ if(typeof showFreezeOv==='function') showFreezeOv(); }catch(e){} }
     runTutorial_();
-    try{ fetchBoardStateFromCloud_().then(function(d){ if(d&&d.ok&&d.found) applyCloudBoardState_(d); }); }catch(e){}
+    // 先拉雲端合併，再存檔；避免新裝置/Edge 先把空狀態覆蓋雲端
+    try{
+      if(typeof fetchBoardStateFromCloud_==='function' && typeof applyCloudBoardState_==='function'){
+        fetchBoardStateFromCloud_().then(function(d){ if(d&&d.ok&&d.found) applyCloudBoardState_(d); }).catch(function(){});
+      }
+    }catch(e){}
   };
   window.s2Start = s2Start;
 
@@ -1581,7 +1644,11 @@
     updateLapUI_(); updateMultUI_(); renderRewardPanel_(); renderWarmthBar_(); updateForumRemainderUI_();
     if(G.frozen>0){ try{ if(typeof showFreezeOv==='function') showFreezeOv(); }catch(e){} }
     runTutorial_();
-    try{ fetchBoardStateFromCloud_().then(function(d){ if(d&&d.ok&&d.found) applyCloudBoardState_(d); }); }catch(e){}
+    try{
+      if(typeof fetchBoardStateFromCloud_==='function' && typeof applyCloudBoardState_==='function'){
+        fetchBoardStateFromCloud_().then(function(d){ if(d&&d.ok&&d.found) applyCloudBoardState_(d); }).catch(function(){});
+      }
+    }catch(e){}
   };
   window.useBalance = useBalance;
 
@@ -1600,17 +1667,19 @@
   window.lapBackgroundUrl_ = lapBackgroundUrl_;
   window.saveV3State_ = saveV3State_;
 
-    window.bgPullFromCloud_ = async function(){
+      window.bgPullFromCloud_ = async function(){
     try{
       if(!window.G || !G.userId){
         alert('請先登入，才能從雲端拉取資料。');
         return;
       }
-      var ok = confirm('確定要從雲端拉取資料嗎？\n\n這會以雲端較高/較完整的資料補回本機（圈數/金幣/銀行/骰子/背包/獎勵/位置等），不會把本機較高資料降級。\n\n若你剛手動讀檔調低圈數，這次拉取會清除「讀檔覆蓋鎖定」並以雲端/本機較高值為準。');
+      var ok = confirm('確定要從雲端拉取資料嗎？\n\n這會以雲端較新的資料補回本機（圈數/金幣/銀行/骰子/獎勵/狀態/位置等），不會清空本機其他欄位。\n\n若你剛手動讀檔調低圈數，這次拉取會清除「讀檔覆蓋鎖定」並以雲端/本機較高值為準。');
       if(!ok) return;
       try{ if(typeof window.__clearBGImportOverride==='function') window.__clearBGImportOverride(); }catch(e){}
+      try{ if(typeof window.bgResetCloudGuard_==='function') window.bgResetCloudGuard_(Math.max(0,parseInt(G.lap,10)||0)); }catch(e){}
+      try{ if(window.G){ G.__cloudStateMerged = false; G.__cloudChecked = false; } }catch(e){}
       if(typeof window.showV3Alert_==='function') window.showV3Alert_('☁️ 正在從雲端拉取', '正在讀取雲端資料，請稍候…');
-var data = await (window.fetchBoardStateFromCloud_ ? window.fetchBoardStateFromCloud_() : Promise.reject(new Error('cloud fetch unavailable')));
+      var data = await (window.fetchBoardStateFromCloud_ ? window.fetchBoardStateFromCloud_() : Promise.reject(new Error('cloud fetch unavailable')));
       try{ if(typeof window.closeV3Alert_==='function') window.closeV3Alert_(); }catch(e){}
       if(!data || !data.ok || !data.found || !data.row){
         if(typeof window.showV3Alert_==='function') await window.showV3Alert_('☁️ 云端拉取', '云端没有找到这個 ID 的记录（或读取失败）。');
@@ -1833,12 +1902,22 @@ var data = await (window.fetchBoardStateFromCloud_ ? window.fetchBoardStateFromC
   async function fetchBoardStateFromCloud_(){
     try{
       if(typeof GAS_URL==='undefined' || !GAS_URL || !window.G || !G.userId) return null;
-      return await _mgJsonp({action:'board_state', user_id:String(G.userId||''), id:String(G.userId||'')}, 12000);
-    }catch(e){ return null; }
+      var r = await _mgJsonp({action:'board_state', user_id:String(G.userId||''), id:String(G.userId||'')}, 12000);
+      try{ if(window.G){ G.__cloudChecked = true; G.__cloudHasRecord = !!(r && r.ok && r.found); } }catch(e){}
+      return r;
+    }catch(e){
+      try{ if(window.G){ G.__cloudChecked = false; } }catch(e2){}
+      return null;
+    }
   }
   function applyCloudBoardState_(data){
     try{
-      if(!data || !data.ok || !data.found || !data.row) return false;
+      if(!data || !data.ok) return false;
+      try{ if(window.G){ G.__cloudChecked = true; G.__cloudHasRecord = !!data.found; } }catch(e){}
+      if(!data.found || !data.row){
+        try{ if(window.G){ G.__cloudStateMerged = true; G.__cloudMergedAt = Date.now(); G.__cloudNoRecord = true; } }catch(e){}
+        return false;
+      }
       var r = data.row; var ex = r.extra || {};
       // 只在本地沒有明確位置/進度時，或雲端有更新位置時補回
       var _cPos = (ex.pos != null && !isNaN(parseInt(ex.pos,10))) ? Math.max(0, Math.min((typeof BOARD!=='undefined'?BOARD.length-1:27), parseInt(ex.pos,10)||0)) : null;
@@ -1880,19 +1959,24 @@ var data = await (window.fetchBoardStateFromCloud_ ? window.fetchBoardStateFromC
         if(r.lap!=null) G.lap = Math.max(G.lap||0, parseInt(r.lap,10)||0);
       }
       // 還原雲端 MG（成就領取/統計/金幣銀行等）—取較大值合併，避免覆蓋本地較新進度
-      try{ if(ex.mg && typeof window.__mergeMGPortableData==='function') window.__mergeMGPortableData(ex.mg); }catch(e){}
+      var __importLocked = !!(__impOv && __impOv.lap != null);
+      try{ if(ex.mg && typeof window.__mergeMGPortableData==='function') window.__mergeMGPortableData(ex.mg, {preferLocal: __importLocked}); }catch(e){}
       try{
-        if(__impOv && __impOv.lap != null && window.MG){
+        if(__importLocked && window.MG){
           var forcedLap = Math.max(0, parseInt(G.lap,10)||0);
           MG.lastLap = forcedLap;
           MG.stats = MG.stats || {};
           MG.stats.laps = forcedLap;
+          var ovCoins = (__impOv.coins!=null && !isNaN(parseInt(__impOv.coins,10))) ? Math.max(0,parseInt(__impOv.coins,10)) : Math.max(0,parseInt(MG.coins,10)||0);
+          var ovBank  = (__impOv.bank!=null  && !isNaN(parseInt(__impOv.bank,10)))  ? Math.max(0,parseInt(__impOv.bank,10))  : Math.max(0,parseInt(MG.bank,10)||0);
+          MG.coins = ovCoins;
+          MG.bank = ovBank;
           if(typeof window.saveMG==='function') window.saveMG();
         }
       }catch(e){}
       // 兼容云端顶层 coins/bank（手动改表时常改顶层字段）
       try{
-        if(window.MG){
+        if(window.MG && !(typeof __importLocked!=='undefined' && __importLocked)){
           var topCoins = (r.coins!=null && r.coins!=='') ? parseInt(r.coins,10) : NaN;
           var topBank  = (r.bank!=null  && r.bank!=='')  ? parseInt(r.bank,10)  : NaN;
           if(!isNaN(topCoins)) MG.coins = Math.max(parseInt(MG.coins,10)||0, topCoins);
@@ -1915,6 +1999,7 @@ var data = await (window.fetchBoardStateFromCloud_ ? window.fetchBoardStateFromC
       try{ if(typeof charMove==='function') charMove(G.pos||0,true); if(typeof hlCell==='function') hlCell(G.pos||0); }catch(e){}
       try{ if(typeof updateDiceUI==='function') updateDiceUI(); if(typeof updateBar==='function') updateBar(); if(typeof updateBackpackBtn==='function') updateBackpackBtn(); if(typeof updateRewardBar_==='function') updateRewardBar_(); }catch(e){}
       if(G.frozen>0){ try{ if(typeof showFreezeOv==='function') showFreezeOv(); }catch(e){} }
+      try{ if(window.G){ G.__cloudStateMerged = true; G.__cloudMergedAt = Date.now(); } }catch(e){}
       return true;
     }catch(e){ return false; }
   }
@@ -2170,6 +2255,9 @@ var data = await (window.fetchBoardStateFromCloud_ ? window.fetchBoardStateFromC
   }
   function onMainShown(){
     initForUser(); renderAll();
+    try{ if(typeof applyLowFx_==='function') applyLowFx_(); }catch(e){}
+    try{ if(typeof bgUpdateFullscreenTip_==='function') bgUpdateFullscreenTip_(); }catch(e){}
+    try{ sanitizeRuntimeState_('main'); }catch(e){}
     // 回到主界面时重新同步一次中央图标和圈数背景。
     if(typeof updateAvatarByCell_ === 'function') updateAvatarByCell_();
     if(typeof updateLapBackground_ === 'function') updateLapBackground_();
@@ -3077,7 +3165,7 @@ var data = await (window.fetchBoardStateFromCloud_ ? window.fetchBoardStateFromC
   window.fetchCloudCoinsBank_ = fetchCloudCoinsBank_;
   window.MG = MG;
 
-  console.log('MG v3.33 loaded');
+  console.log('MG v3.34 loaded');
 })();
 
 

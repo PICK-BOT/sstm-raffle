@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>大富翁走格子 v3.33 - SSTM</title>
+<title>大富翁走格子 v3.34 - SSTM</title>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -321,7 +321,7 @@ body.lowfx #msg{animation:none !important}
 #v3-alert-box{background:#1a1a2e;border:1px solid #666;border-radius:14px;padding:22px 26px;max-width:380px;text-align:center}
 #v3-alert-title{color:#FFD93D;font-size:1.05rem;margin-bottom:10px}
 #v3-alert-body{color:#ddd;font-size:.88rem;line-height:1.6;margin-bottom:16px}
-/* ===== v3.33 新手引导（手把手）：分步高亮 + 等待点击后推进 ===== */
+/* ===== v3.34 新手引导（手把手）：分步高亮 + 等待点击后推进 ===== */
 #bg-tutorial-overlay{display:none;position:fixed;inset:0;z-index:9997;pointer-events:none;align-items:center;justify-content:center}
 #bg-tutorial-box{background:#1a1a2e;border:1px solid #666;border-radius:14px;padding:22px 26px;max-width:520px;text-align:center;pointer-events:auto}
 #bg-tutorial-title{color:#FFD93D;font-size:1.05rem;margin-bottom:10px}
@@ -460,7 +460,7 @@ body.lowfx #msg{animation:none !important}
 <!-- ===== SCREEN 1: ID ===== -->
 <div id="screen-id" class="screen active">
   <div class="glass-card">
-    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.33</span></h2>
+    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.34</span></h2>
     <p>输入论坛 ID 与 UID 开始游戏</p>
     <input id="inp-id" class="inp" type="text" placeholder="论坛 ID" maxlength="50"
       onkeydown="if(event.key==='Enter')s1Confirm()">
@@ -516,7 +516,7 @@ body.lowfx #msg{animation:none !important}
 
 <!-- ===== SCREEN 3: MAIN ===== -->
 <div id="screen-main" class="screen">
-  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.33</span></h1>
+  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.34</span></h1>
 
   <div id="player-bar">
     <div id="p-avatar"></div>
@@ -535,6 +535,10 @@ body.lowfx #msg{animation:none !important}
     <button id="bg-logout-btn" type="button" onclick="bgLogout_()" style="margin-left:8px;background:rgba(255,255,255,.08);color:#ffdede;border:1px solid rgba(255,120,120,.35);border-radius:10px;padding:6px 10px;font-size:.75rem;cursor:pointer;">登出</button>
   </div>
 
+  <div class="chk-row" style="justify-content:center;margin:4px 0 6px" title="Edge 若棋盤抖動/疊影可開啟">
+    <input type="checkbox" id="chk-lowfx">
+    <label for="chk-lowfx">Edge 相容模式（低動畫，減少抖動/疊影）</label>
+  </div>
   <div id="board-wrap">
     <div id="board"></div>
     <div id="char-sprite"><img src="https://s.sstmlt.com/img/2026/03/19/1-108359ab38de728aad.png" alt=""></div>
@@ -546,6 +550,7 @@ body.lowfx #msg{animation:none !important}
     <button onclick="window.bgRequestFullscreen_&&window.bgRequestFullscreen_()" style="margin-left:8px;padding:4px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.12);color:#fff;cursor:pointer;font-size:.78rem">進入全螢幕</button>
     <button onclick="window.bgDismissFullscreenTip_&&window.bgDismissFullscreenTip_()" style="margin-left:4px;padding:4px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:transparent;color:#ddd;cursor:pointer;font-size:.78rem">知道了</button>
   </div>
+  <div id="bg-cloud-guard-msg" style="display:none;width:100%;max-width:980px;margin:0 auto 6px;padding:8px 10px;border-radius:10px;background:rgba(255,100,100,.14);border:1px solid rgba(255,100,100,.35);color:#ffd6d6;font-size:.82rem;line-height:1.45;text-align:center"></div>
     <div id="dice-btn-row">
       <button class="dbtn sel" id="btn-d4"  onclick="selDice(4)">d4  <span id="n4">×0</span></button>
       <button class="dbtn"     id="btn-d6"  onclick="selDice(6)">d6  <span id="n6">×0</span></button>
@@ -631,7 +636,7 @@ body.lowfx #msg{animation:none !important}
   </div>
 </div>
 
-<!-- ===== TUTORIAL GUIDE (v3.33) ===== -->
+<!-- ===== TUTORIAL GUIDE (v3.34) ===== -->
 <div id="bg-tutorial-overlay" aria-live="polite">
   <div id="bg-tutorial-box">
     <div id="bg-tutorial-title"></div>
@@ -811,9 +816,83 @@ function logBoardRewardToGAS_(label, kind, amount, totalVal){
     (new Image()).src=GAS_URL+'?'+qs;
   }catch(e){}
 }
+function bgCloudWriteGuardReason_(){
+  try{
+    var id = (window.G && G.userId) ? String(G.userId) : '';
+    if(!id) return '';
+    var lap = Math.max(0, parseInt(G.lap,10)||0);
+    var key = 'bgame_cloud_guard_' + id;
+    var guard = null;
+    try{ guard = JSON.parse(localStorage.getItem(key)||'null'); }catch(e){}
+    guard = guard && typeof guard==='object' ? guard : {};
+    var maxLap = Math.max(0, parseInt(guard.maxLap||0,10)||0);
+    var maxCoins = Math.max(0, parseInt(guard.maxCoins||0,10)||0);
+    var maxBank = Math.max(0, parseInt(guard.maxBank||0,10)||0);
+    var coins = (window.MG? (parseInt(MG.coins,10)||0) : 0);
+    var bank = (window.MG? (parseInt(MG.bank,10)||0) : 0);
+    var ov = (typeof window.__getBGImportOverride==='function') ? window.__getBGImportOverride() : null;
+    var hasImportOverride = !!(ov && ov.lap!=null);
+    // 雲端有紀錄但本次尚未完成雲端合併：禁止回寫（避免 Edge/新瀏覽器先用預設值覆蓋雲端）
+    if(!hasImportOverride && window.G && G.__cloudHasRecord && !G.__cloudStateMerged){
+      return 'cloud_not_merged';
+    }
+    if(hasImportOverride){
+      var forcedLap = Math.max(0, parseInt(ov.lap,10)||0);
+      guard.maxLap = forcedLap;
+      guard.maxCoins = Math.max(0, coins);
+      guard.maxBank = Math.max(0, bank);
+      guard.at = Date.now();
+      guard.mode = 'import_override';
+      try{ localStorage.setItem(key, JSON.stringify(guard)); }catch(e){}
+      return '';
+    }
+    var looksDefault = (lap===0 && (parseInt(G.pos,10)||0)===0 && (parseInt(G.rollCount,10)||0)===0 && (parseInt(G.moveCount,10)||0)===0 && coins<=1200 && bank===0);
+    if(maxLap === 0 && looksDefault && window.G && (G.__cloudChecked !== true)){
+      return 'unverified_default_state';
+    }
+    var reason = '';
+    if(maxLap >= 5 && lap === 0) reason = 'lap_drop_to_zero';
+    else if(maxLap >= 30 && lap + 30 < maxLap) reason = 'lap_sudden_drop';
+    if(!reason && maxLap === 0 && window.G && G.__cloudHasRecord && looksDefault) reason = 'default_over_cloud_record';
+    if((parseInt(G.frozen,10)||0) >= 99 && !G.forumTask) reason = 'abnormal_frozen';
+    if((parseInt(G.frozen,10)||0) > 30 && !G.forumTask) reason = 'abnormal_frozen';
+    if(!reason){
+      guard.maxLap = Math.max(maxLap, lap);
+      guard.maxCoins = Math.max(maxCoins, coins);
+      guard.maxBank = Math.max(maxBank, bank);
+      guard.at = Date.now();
+      guard.mode = 'normal';
+      try{ localStorage.setItem(key, JSON.stringify(guard)); }catch(e){}
+      return '';
+    }
+    try{ localStorage.setItem('bgame_last_anomaly_'+id, JSON.stringify({at:Date.now(), reason:reason, lap:lap, maxLap:maxLap, coins:coins, bank:bank, frozen:G.frozen, forumTask:G.forumTask||null})); }catch(e){}
+    return reason;
+  }catch(e){ return ''; }
+}
+window.bgCloudWriteGuardReason_ = bgCloudWriteGuardReason_;
+function bgResetCloudGuard_(lap){
+  try{
+    var id = (window.G && G.userId) ? String(G.userId) : '';
+    if(!id) return;
+    var key = 'bgame_cloud_guard_' + id;
+    var guard = {maxLap:Math.max(0,parseInt(lap,10)||0), maxCoins:(window.MG?parseInt(MG.coins,10)||0:0), maxBank:(window.MG?parseInt(MG.bank,10)||0:0), at:Date.now(), mode:'manual_reset'};
+    localStorage.setItem(key, JSON.stringify(guard));
+  }catch(e){}
+}
+window.bgResetCloudGuard_ = bgResetCloudGuard_;
+
 function saveBoardV3ToGAS_(){
   if(!GAS_URL || !G.userId) return;
   try{
+    var _guardReason = (typeof bgCloudWriteGuardReason_==='function') ? bgCloudWriteGuardReason_() : '';
+    if(_guardReason){
+      console.warn('[board_game] skip cloud save due to guard:', _guardReason, 'lap=', G.lap, 'user=', G.userId);
+      try{
+        var msg = document.getElementById('bg-cloud-guard-msg');
+        if(msg){ msg.style.display='block'; msg.textContent = '⚠️ 偵測到異常資料變化（'+_guardReason+'），已暫停雲端覆蓋。請按「☁️ 從雲端拉取資料」或重新讀取正確存檔確認。'; }
+      }catch(e){}
+      return;
+    }
     var mgTotals = null, mgCoins=0, mgBank=0, mgNet=0;
     try{
       if(window.MG && typeof window.MG.getRewardTotals === 'function') mgTotals = window.MG.getRewardTotals();
@@ -1125,10 +1204,26 @@ function applyCloudFullSyncAfterReconnect_(){
 
 function saveBalance(){
   if(!GAS_URL||!G.userId) return;
-  new Image().src=GAS_URL+'?sheet=大富翁余额&save=1'
+  try{
+    // 雲端存檔存在但尚未成功合併前，不要把本機預設/空骰子回寫雲端
+    var hasAnyDice = [4,6,8,10,12].some(function(t){ return (G.dice&&G.dice[t]||0) > 0; });
+    if(!hasAnyDice && G.__cloudHasRecord && !G.__cloudStateMerged) {
+      console.warn('[board_game] skip saveBalance: cloud record exists but not merged yet');
+      return;
+    }
+    if(typeof bgCloudWriteGuardReason_==='function'){
+      var reason = bgCloudWriteGuardReason_();
+      if(reason){
+        console.warn('[board_game] skip saveBalance due to guard:', reason);
+        var msg=document.getElementById('bg-cloud-guard-msg'); if(msg){ msg.style.display='block'; msg.textContent='⚠️ 偵測到異常資料變化（'+reason+'），已暫停雲端覆蓋，請先確認/讀檔/從雲端拉取正確資料。'; }
+        return;
+      }
+    }
+  }catch(e){}
+  new Image().src=GAS_URL+'?sheet='+encodeURIComponent('大富翁餘額')+'&save=1'
     +'&id='+encodeURIComponent(G.userId)
-    +'&d4='+G.dice[4]+'&d6='+G.dice[6]+'&d8='+G.dice[8]
-    +'&d10='+G.dice[10]+'&d12='+G.dice[12];
+    +'&d4='+(G.dice[4]||0)+'&d6='+(G.dice[6]||0)+'&d8='+(G.dice[8]||0)
+    +'&d10='+(G.dice[10]||0)+'&d12='+(G.dice[12]||0);
 }
 
 window.addEventListener('beforeunload',function(){
@@ -1239,6 +1334,40 @@ function goFresh(){
   setTimeout(function(){ if(typeof autoReadDiceOnEnter_==='function') autoReadDiceOnEnter_(); }, 80);
 }
 window.goFresh=goFresh;
+
+function bgShouldShowFullscreenTip_(){
+  try{
+    if(localStorage.getItem('bgame_fullscreen_tip_dismissed')==='1') return false;
+    var fs = !!(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
+    if(fs) return false;
+    // 手機/小視窗或未全螢幕都提醒
+    return true;
+  }catch(e){ return false; }
+}
+function bgUpdateFullscreenTip_(){
+  try{
+    var el = document.getElementById('bg-fullscreen-tip');
+    if(!el) return;
+    el.style.display = bgShouldShowFullscreenTip_() ? 'block' : 'none';
+  }catch(e){}
+}
+function bgRequestFullscreen_(){
+  try{
+    var el = document.documentElement;
+    var req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+    if(req) Promise.resolve(req.call(el)).catch(function(){});
+  }catch(e){}
+  setTimeout(bgUpdateFullscreenTip_, 300);
+}
+function bgDismissFullscreenTip_(){
+  try{ localStorage.setItem('bgame_fullscreen_tip_dismissed','1'); }catch(e){}
+  bgUpdateFullscreenTip_();
+}
+window.bgRequestFullscreen_=bgRequestFullscreen_;
+window.bgDismissFullscreenTip_=bgDismissFullscreenTip_;
+window.bgUpdateFullscreenTip_=bgUpdateFullscreenTip_;
+document.addEventListener('fullscreenchange', bgUpdateFullscreenTip_);
+document.addEventListener('webkitfullscreenchange', bgUpdateFullscreenTip_);
 
 // SCREEN 2
 function calcDice(){
@@ -2972,10 +3101,12 @@ window.__applyPortableSaveData=async function(data){
   }catch(e){}
   // 标记“读档覆盖锁定”：避免 F5/云端旧资料把手动调低的圈数拉回
   try{
+    var __impCoins = (window.MG && typeof MG.coins!=='undefined') ? Math.max(0,parseInt(MG.coins,10)||0) : undefined;
+    var __impBank  = (window.MG && typeof MG.bank!=='undefined')  ? Math.max(0,parseInt(MG.bank,10)||0)  : undefined;
     if(typeof window.__setBGImportOverride==='function'){
-      window.__setBGImportOverride({lap: Math.max(0, parseInt(G.lap,10)||0), at: Date.now(), source:'import'});
+      window.__setBGImportOverride({lap: Math.max(0, parseInt(G.lap,10)||0), coins:__impCoins, bank:__impBank, at: Date.now(), source:'import'});
     } else if(G.userId) {
-      localStorage.setItem('bgame_import_override_'+G.userId, JSON.stringify({lap:Math.max(0,parseInt(G.lap,10)||0), at:Date.now(), source:'import'}));
+      localStorage.setItem('bgame_import_override_'+G.userId, JSON.stringify({lap:Math.max(0,parseInt(G.lap,10)||0), coins:__impCoins, bank:__impBank, at:Date.now(), source:'import'}));
     }
   }catch(e){}
   try{ saveBalance(); syncBackpack(); }catch(e){ console.warn('cloud save after import failed',e); }
