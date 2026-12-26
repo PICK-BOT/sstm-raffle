@@ -302,6 +302,41 @@
     }
   }
 
+  function getBoardLayoutData_(){
+    try{ if(typeof BOARD==='undefined') return null; return BOARD.map(function(c){ return {id:c.id, eff:captureEffect_(c)}; }); }catch(e){ return null; }
+  }
+  function applyBoardLayoutData_(arr){
+    try{
+      if(!Array.isArray(arr) || typeof BOARD==='undefined') return false;
+      var byId = {};
+      arr.forEach(function(it){ if(it && it.id!=null && it.eff) byId[String(it.id)] = it.eff; });
+      var changed = false;
+      BOARD.forEach(function(c){ var eff = byId[String(c.id)]; if(eff){ applyEffect_(c, eff); changed = true; } });
+      return changed;
+    }catch(e){ return false; }
+  }
+  function saveBoardLayout_(){
+    try{
+      if(!G.userId || typeof BOARD==='undefined') return;
+      localStorage.setItem('bgame_board_layout_' + G.userId, JSON.stringify({v:1, lap:G.lap||0, at:Date.now(), layout:getBoardLayoutData_()}));
+    }catch(e){}
+  }
+  function loadBoardLayout_(){
+    try{
+      if(!G.userId || typeof BOARD==='undefined') return false;
+      var raw = localStorage.getItem('bgame_board_layout_' + G.userId);
+      if(!raw) return false;
+      var obj = JSON.parse(raw);
+      var arr = obj && Array.isArray(obj.layout) ? obj.layout : null;
+      if(!arr) return false;
+      return applyBoardLayoutData_(arr);
+    }catch(e){ return false; }
+  }
+  window.getBoardLayoutData_ = getBoardLayoutData_;
+  window.applyBoardLayoutData_ = applyBoardLayoutData_;
+  window.saveBoardLayout_ = saveBoardLayout_;
+  window.loadBoardLayout_ = loadBoardLayout_;
+
   function shuffleBoardEffects_(){
     var cells = BOARD.filter(function(c){ return c.id !== 0; });
     var effects = cells.map(captureEffect_);
@@ -315,6 +350,8 @@
       tuneHazardEffect_(eff);
     });
     cells.forEach(function(c, i){ applyEffect_(c, effects[i]); });
+    try{ saveBoardLayout_(); }catch(e){}
+    try{ if(typeof saveV3State_==='function') saveV3State_(); }catch(e){}
     if(document.getElementById('screen-main').classList.contains('active')){
       buildBoard(); hlCell(G.pos); charMove(G.pos, true);
     }
@@ -490,7 +527,13 @@
       if(o.medals) G.medals = Object.assign(G.medals, o.medals);
       if(o.forumUid) G.forumUid = o.forumUid;
       if(o.unlocked) G._v3Unlocked = Object.assign(G._v3Unlocked, o.unlocked);
-      if(o.frozen != null) G.frozen = Math.max(0, parseInt(o.frozen,10)||0);
+      if(o.frozen != null){
+        var _fz = Math.max(0, parseInt(o.frozen,10)||0);
+        var _fzMax = 1 + Math.floor(Math.max(0, parseInt((o.lap!=null?o.lap:G.lap),10)||0) / 5);
+        if(_fz >= 99 && o.forumTask) G.frozen = 99;
+        else if(_fz > _fzMax && _fz < 99) G.frozen = _fzMax;
+        else G.frozen = _fz;
+      }
       if(o.frozenAt != null) G.frozenAt = parseInt(o.frozenAt,10)||0;
       if(o.frozenForumBaseline && typeof o.frozenForumBaseline === 'object') G.frozenForumBaseline = o.frozenForumBaseline;
       if(o.pos != null && !isNaN(parseInt(o.pos,10))) G.pos = Math.max(0, Math.min((typeof BOARD!=='undefined'?BOARD.length-1:27), parseInt(o.pos,10)||0));
@@ -505,6 +548,7 @@
       if(o.effectSkip != null) G.effectSkip = !!o.effectSkip;
       if(o.autoUseItems != null) G.autoUseItems = !!o.autoUseItems;
       if(o.diceMult != null) G.diceMult = parseInt(o.diceMult,10)||1;
+      try{ if(typeof sanitizeRuntimeState_==='function') sanitizeRuntimeState_('loadV3State_'); }catch(e){}
     }catch(e){}
   }
 
@@ -967,10 +1011,12 @@
         try{ localStorage.setItem('bgame_last_anomaly_'+(G.userId||'guest'), JSON.stringify(G.__anomaly)); }catch(e){}
         try{ console.warn('[board_game] abnormal frozen(>=99 without task) cleared'); }catch(e){}
       }
-      if((parseInt(G.frozen,10)||0) > maxFrozen && !G.forumTask){
+      var _fzMax = 1 + Math.floor(Math.max(0, parseInt(G.lap,10)||0) / 5);
+      var _fzNow = parseInt(G.frozen,10)||0;
+      if(_fzNow > 0 && _fzNow < 99 && _fzNow > _fzMax){
         G.__anomaly = G.__anomaly || {at:Date.now(), reason:String(reason||'sanitize')};
-        G.__anomaly.frozenBefore = G.frozen;
-        G.frozen = 0; G.frozenAt = 0; G.frozenForumBaseline = null;
+        G.__anomaly.frozenBefore = G.__anomaly.frozenBefore != null ? G.__anomaly.frozenBefore : G.frozen;
+        G.frozen = _fzMax;
         changed = true;
         try{ localStorage.setItem('bgame_last_anomaly_'+(G.userId||'guest'), JSON.stringify(G.__anomaly)); }catch(e){}
       }
@@ -1619,8 +1665,12 @@
   var _origS2 = s2Start;
   s2Start = function(){
     loadV3State_(G.userId);
+    var _hadBoardLayout = false;
+    try{ _hadBoardLayout = !!(typeof loadBoardLayout_==='function' && loadBoardLayout_()); }catch(e){}
+    try{ if(!_hadBoardLayout && (G.lap||0) >= 5 && typeof saveBoardLayout_==='function') saveBoardLayout_(); }catch(e){}
     G.forumUid = getLoginUid_() || G.forumUid;
     _origS2();
+    try{ if(typeof loadBoardLayout_==='function'){ loadBoardLayout_(); if(typeof buildBoard==='function'){ buildBoard(); if(typeof hlCell==='function') hlCell(G.pos||0); if(typeof charMove==='function') charMove(G.pos||0,true); } } }catch(e){}
     // 恢復本地保存的狀態（防止F5/重新登入規避凍結/任務）
     try{ if(typeof loadPos==='function'){ var sp=loadPos(G.userId); if(sp!=null && !isNaN(sp)) G.pos=Math.max(0,Math.min((typeof BOARD!=='undefined'?BOARD.length-1:27),sp)); } }catch(e){}
     try{ if(typeof charMove==='function') charMove(G.pos||0,true); if(typeof hlCell==='function') hlCell(G.pos||0); }catch(e){}
@@ -1640,8 +1690,12 @@
   var _origUseBalance = useBalance;
   useBalance = function(){
     loadV3State_(G.userId);
+    var _hadBoardLayout = false;
+    try{ _hadBoardLayout = !!(typeof loadBoardLayout_==='function' && loadBoardLayout_()); }catch(e){}
+    try{ if(!_hadBoardLayout && (G.lap||0) >= 5 && typeof saveBoardLayout_==='function') saveBoardLayout_(); }catch(e){}
     G.forumUid = getLoginUid_() || G.forumUid;
     _origUseBalance();
+    try{ if(typeof loadBoardLayout_==='function'){ loadBoardLayout_(); if(typeof buildBoard==='function'){ buildBoard(); if(typeof hlCell==='function') hlCell(G.pos||0); if(typeof charMove==='function') charMove(G.pos||0,true); } } }catch(e){}
     try{ if(typeof loadPos==='function'){ var sp=loadPos(G.userId); if(sp!=null && !isNaN(sp)) G.pos=Math.max(0,Math.min((typeof BOARD!=='undefined'?BOARD.length-1:27),sp)); } }catch(e){}
     try{ if(typeof charMove==='function') charMove(G.pos||0,true); if(typeof hlCell==='function') hlCell(G.pos||0); }catch(e){}
     updateDiceUI(); updateBar(); updateBackpackBtn(); if(typeof updateRewardBar_==='function') updateRewardBar_();
@@ -1986,7 +2040,7 @@
       } else if(forceCloud && r.pos != null && !isNaN(parseInt(r.pos,10))){
         G.pos = Math.max(0, Math.min((typeof BOARD!=='undefined'?BOARD.length-1:27), parseInt(r.pos,10)||0));
       }
-      if(ex.frozen != null){ var cf = Math.max(0, parseInt(ex.frozen,10)||0); if(forceCloud || cloudLap >= localLap) G.frozen = cf; }
+      if(ex.frozen != null){ var cf = Math.max(0, parseInt(ex.frozen,10)||0); var _cfMax2 = 1 + Math.floor(Math.max(0, parseInt(G.lap,10)||0) / 5); if(cf >= 99 && G.forumTask){} else if(cf > _cfMax2 && cf < 99) cf = _cfMax2; if(forceCloud || cloudLap >= localLap) G.frozen = cf; }
       if(ex.frozenAt != null && (forceCloud || cloudLap >= localLap)) G.frozenAt = parseInt(ex.frozenAt,10)||0;
       if(ex.frozenForumBaseline && typeof ex.frozenForumBaseline==='object') G.frozenForumBaseline = ex.frozenForumBaseline;
       if(ex.dice && typeof ex.dice==='object'){
@@ -2009,7 +2063,22 @@
         G.forumRemainder.replies = forceCloud ? (parseInt(ex.forumRemainder.replies,10)||0) : Math.max(parseInt(G.forumRemainder.replies,10)||0, parseInt(ex.forumRemainder.replies,10)||0);
         G.forumRemainder.citations = forceCloud ? (parseInt(ex.forumRemainder.citations,10)||0) : Math.max(parseInt(G.forumRemainder.citations,10)||0, parseInt(ex.forumRemainder.citations,10)||0);
       }
-      if(ex.forumCreditedByDay && typeof ex.forumCreditedByDay==='object') G.forumCreditedByDay = Object.assign({}, ex.forumCreditedByDay, forceCloud ? {} : (G.forumCreditedByDay||{}));
+      if(ex.forumCreditedByDay && typeof ex.forumCreditedByDay==='object'){
+        if(forceCloud){ G.forumCreditedByDay = Object.assign({}, ex.forumCreditedByDay); }
+        else {
+          var _lcbd = (G.forumCreditedByDay && typeof G.forumCreditedByDay==='object') ? G.forumCreditedByDay : {};
+          var _ccbd = ex.forumCreditedByDay;
+          var _mcbd = Object.assign({}, _ccbd, _lcbd);
+          Object.keys(_ccbd).forEach(function(day){
+            var lv=_lcbd[day], cv=_ccbd[day];
+            if(lv && typeof lv==='object' && cv && typeof cv==='object'){
+              _mcbd[day]=Object.assign({}, cv, lv);
+              ['replies','citations','r','c','reply','citation'].forEach(function(k){ if(lv[k]!=null||cv[k]!=null) _mcbd[day][k]=Math.max(parseInt(lv[k],10)||0, parseInt(cv[k],10)||0); });
+            }
+          });
+          G.forumCreditedByDay = _mcbd;
+        }
+      }
       if(ex.rollCount!=null) G.rollCount = forceCloud ? (parseInt(ex.rollCount,10)||0) : Math.max(parseInt(G.rollCount,10)||0, parseInt(ex.rollCount,10)||0);
       if(ex.moveCount!=null) G.moveCount = forceCloud ? (parseInt(ex.moveCount,10)||0) : Math.max(parseInt(G.moveCount,10)||0, parseInt(ex.moveCount,10)||0);
       // medals/unlocked 等进度（取更高/已解锁）
@@ -2022,7 +2091,13 @@
         ['legacyChances','letter30d','current30d','tentacle30d'].forEach(function(k){ G.medals[k] = Math.max(parseInt(G.medals[k],10)||0, parseInt(cloudMedals[k],10)||0); });
         if(Array.isArray(cloudMedals.log) && cloudMedals.log.length > ((G.medals.log||[]).length)) G.medals.log = cloudMedals.log;
       }
-      if(ex.unlocked && typeof ex.unlocked==='object'){
+      if(Array.isArray(ex.boardLayout)){
+        try{ if(typeof applyBoardLayoutData_==='function') applyBoardLayoutData_(ex.boardLayout); else if(typeof window.applyBoardLayoutData_==='function') window.applyBoardLayoutData_(ex.boardLayout); if(typeof saveBoardLayout_==='function') saveBoardLayout_(); }catch(e){}
+      }
+            if(Array.isArray(ex.boardLayout)){
+        try{ if(typeof applyBoardLayoutData_==='function') applyBoardLayoutData_(ex.boardLayout); else if(typeof window.applyBoardLayoutData_==='function') window.applyBoardLayoutData_(ex.boardLayout); if(typeof saveBoardLayout_==='function') saveBoardLayout_(); }catch(e){}
+      }
+if(ex.unlocked && typeof ex.unlocked==='object'){
         G._v3Unlocked = G._v3Unlocked || {};
         Object.keys(ex.unlocked).forEach(function(k){ if(ex.unlocked[k]) G._v3Unlocked[k] = true; });
       }
@@ -2086,6 +2161,7 @@
       try{ if(typeof updateRewardBar_==='function') updateRewardBar_(); }catch(e){}
       try{ updateLapUI_(); updateMultUI_(); renderRewardPanel_(); renderWarmthBar_(); updateForumRemainderUI_(); }catch(e){}
       try{ if(typeof renderAll==='function') renderAll(); }catch(e){}
+      try{ if(window.G){ G.__cloudChecked = true; G.__cloudHasRecord = true; G.__cloudStateMerged = true; G.__cloudMergedAt = Date.now(); G.__cloudMergeError=''; } }catch(e){}
 
       var _modeText2 = (typeof forceCloud!=='undefined' && forceCloud) ? '（強制以雲端為準，可調低）' : '（取較大值合併）';
       var msg = '已从云端拉取并套用完成 '+_modeText2+'。\n圈数：'+(G.lap||0)+'\n金币：'+(window.MG? (parseInt(MG.coins,10)||0) : '-')+' / 银行：'+(window.MG? (parseInt(MG.bank,10)||0):'-')+'\n位置：'+(G.pos||0);
@@ -2093,6 +2169,7 @@
       else alert(msg);
     }catch(err){
       try{ if(typeof window.closeV3Alert_==='function') window.closeV3Alert_(); }catch(e){}
+      try{ if(window.G){ G.__cloudStateMerged = true; G.__cloudMergeError = String((err&&err.message)||err); } }catch(e){}
       console.error(err);
       alert('从云端拉取失败：' + ((err&&err.message)||err));
     }
@@ -2233,16 +2310,41 @@
         // 避免云端空/旧状态把本地进度覆盖成 0
         if(!(cloudLooksEmpty && localHasProgress)) G.pos = _cPos;
       }
-      if(ex.frozen != null && !(cloudLooksEmpty && localHasProgress && (G.frozen||0)>0 && (parseInt(ex.frozen,10)||0)===0)) G.frozen = Math.max(0, parseInt(ex.frozen,10)||0);
+      if(ex.frozen != null && !(cloudLooksEmpty && localHasProgress && (G.frozen||0)>0 && (parseInt(ex.frozen,10)||0)===0)){
+        var _cf = Math.max(0, parseInt(ex.frozen,10)||0);
+        var _cfMax = 1 + Math.floor(Math.max(0, parseInt(G.lap,10)||0) / 5);
+        if(_cf >= 99 && G.forumTask) G.frozen = 99;
+        else if(_cf > _cfMax && _cf < 99) G.frozen = _cfMax;
+        else G.frozen = _cf;
+      }
       if(ex.frozenAt != null) G.frozenAt = parseInt(ex.frozenAt,10)||0;
       if(ex.frozenForumBaseline && typeof ex.frozenForumBaseline==='object') G.frozenForumBaseline = ex.frozenForumBaseline;
       if(ex.dice && typeof ex.dice==='object' && !(cloudLooksEmpty && localHasProgress)) G.dice = Object.assign({}, G.dice, ex.dice);
       if(Array.isArray(ex.backpack) && ex.backpack.length) G.backpack = ex.backpack;
       if(ex.rewards && typeof ex.rewards==='object' && !(cloudLooksEmpty && localHasProgress)) G.rewards = Object.assign({seiso:0,feather:0}, ex.rewards);
-      if(ex.forumRemainder && typeof ex.forumRemainder==='object') G.forumRemainder = Object.assign(G.forumRemainder||{replies:0,citations:0}, ex.forumRemainder);
-      if(ex.forumCreditedByDay && typeof ex.forumCreditedByDay==='object') G.forumCreditedByDay = Object.assign(G.forumCreditedByDay||{}, ex.forumCreditedByDay);
-      if(ex.rollCount!=null && !(cloudLooksEmpty && localHasProgress)) G.rollCount = parseInt(ex.rollCount,10)||0;
-      if(ex.moveCount!=null && !(cloudLooksEmpty && localHasProgress)) G.moveCount = parseInt(ex.moveCount,10)||0;
+      if(ex.forumRemainder && typeof ex.forumRemainder==='object'){
+        G.forumRemainder = G.forumRemainder || {replies:0,citations:0};
+        G.forumRemainder.replies = Math.max(parseInt(G.forumRemainder.replies,10)||0, parseInt(ex.forumRemainder.replies,10)||0);
+        G.forumRemainder.citations = Math.max(parseInt(G.forumRemainder.citations,10)||0, parseInt(ex.forumRemainder.citations,10)||0);
+      }
+      if(ex.forumCreditedByDay && typeof ex.forumCreditedByDay==='object'){
+        var _lcbd = (G.forumCreditedByDay && typeof G.forumCreditedByDay==='object') ? G.forumCreditedByDay : {};
+        var _ccbd = ex.forumCreditedByDay;
+        var _mcbd = Object.assign({}, _ccbd, _lcbd);
+        // per-day merge: keep max counts so local unsynced updates are not lost
+        Object.keys(_ccbd).forEach(function(day){
+          var lv = _lcbd[day], cv = _ccbd[day];
+          if(lv && typeof lv==='object' && cv && typeof cv==='object'){
+            _mcbd[day] = Object.assign({}, cv, lv);
+            ['replies','citations','r','c','reply','citation'].forEach(function(k){
+              if(lv[k]!=null || cv[k]!=null) _mcbd[day][k] = Math.max(parseInt(lv[k],10)||0, parseInt(cv[k],10)||0);
+            });
+          }
+        });
+        G.forumCreditedByDay = _mcbd;
+      }
+      if(ex.rollCount!=null && !(cloudLooksEmpty && localHasProgress)) G.rollCount = Math.max(parseInt(G.rollCount,10)||0, parseInt(ex.rollCount,10)||0);
+      if(ex.moveCount!=null && !(cloudLooksEmpty && localHasProgress)) G.moveCount = Math.max(parseInt(G.moveCount,10)||0, parseInt(ex.moveCount,10)||0);
       var cloudMedals = (ex.medals && typeof ex.medals==='object') ? ex.medals : ((r.medals && typeof r.medals==='object') ? r.medals : null);
       if(!cloudMedals && ex && typeof ex==='object' && ('permCurrent' in ex || 'legacyChances' in ex || 'tentacle30d' in ex)) cloudMedals = ex;
       if(cloudMedals){
@@ -2250,6 +2352,9 @@
         G.medals.permCurrent = !!(G.medals.permCurrent || cloudMedals.permCurrent);
         ['legacyChances','letter30d','current30d','tentacle30d'].forEach(function(k){ G.medals[k] = Math.max(parseInt(G.medals[k],10)||0, parseInt(cloudMedals[k],10)||0); });
         if(Array.isArray(cloudMedals.log) && cloudMedals.log.length > ((G.medals.log||[]).length)) G.medals.log = cloudMedals.log;
+      }
+      if(Array.isArray(ex.boardLayout)){
+        try{ if(typeof applyBoardLayoutData_==='function') applyBoardLayoutData_(ex.boardLayout); else if(typeof window.applyBoardLayoutData_==='function') window.applyBoardLayoutData_(ex.boardLayout); if(typeof saveBoardLayout_==='function') saveBoardLayout_(); }catch(e){}
       }
       if(ex.unlocked && typeof ex.unlocked==='object'){
         G._v3Unlocked = G._v3Unlocked || {};
@@ -2299,13 +2404,14 @@
         }).catch(function(){});
       }catch(e){}
       try{ if(typeof savePos==='function') savePos(G.userId, G.pos||0); }catch(e){}
+      try{ if(typeof sanitizeRuntimeState_==='function') sanitizeRuntimeState_('applyCloudBoardState_'); }catch(e){}
       try{ if(typeof saveV3State_==='function') saveV3State_(); }catch(e){}
-      try{ if(typeof charMove==='function') charMove(G.pos||0,true); if(typeof hlCell==='function') hlCell(G.pos||0); }catch(e){}
+      try{ if(typeof buildBoard==='function') buildBoard(); if(typeof charMove==='function') charMove(G.pos||0,true); if(typeof hlCell==='function') hlCell(G.pos||0); }catch(e){}
       try{ if(typeof updateDiceUI==='function') updateDiceUI(); if(typeof updateBar==='function') updateBar(); if(typeof updateBackpackBtn==='function') updateBackpackBtn(); if(typeof updateRewardBar_==='function') updateRewardBar_(); }catch(e){}
       if(G.frozen>0){ try{ if(typeof showFreezeOv==='function') showFreezeOv(); }catch(e){} }
-      try{ if(window.G){ G.__cloudStateMerged = true; G.__cloudMergedAt = Date.now(); } }catch(e){}
+      try{ if(window.G){ G.__cloudStateMerged = true; G.__cloudMergedAt = Date.now(); G.__cloudMergeError = ''; } }catch(e){}
       return true;
-    }catch(e){ return false; }
+    }catch(e){ try{ if(window.G){ G.__cloudStateMerged = false; G.__cloudMergeError = String(e&&e.message||e); G.__cloudMergeFailedAt = Date.now(); } }catch(e2){} console.warn('[board_game] applyCloudBoardState_ failed', e); return false; }
   }
   function saveMGToCloud_(reason){
     try{
@@ -3403,12 +3509,18 @@
   function mergeMGPortableData_(o, opt){
     if(!o || typeof o !== 'object') return;
     var preferLocal = !!(opt && opt.preferLocal);
-    if(preferLocal){
-      if(o.coins!=null && isFinite(parseInt(o.coins,10))) MG.coins = Math.max(0, parseInt(o.coins,10)||0);
-      if(o.bank!=null && isFinite(parseInt(o.bank,10))) MG.bank = Math.max(0, parseInt(o.bank,10)||0);
+    var hasLocalMG = !!(MG && (parseInt(MG.coins,10)||0)>0 || (parseInt(MG.bank,10)||0)>0 || (parseInt(MG.lastLap,10)||0)>0 || (MG.stats && (parseInt(MG.stats.rolls,10)||0)>0) || (MG.achClaimed && Object.keys(MG.achClaimed).length>0));
+    var cloudLooksEmptyMG = !o || (((parseInt(o.coins,10)||0)===0) && ((parseInt(o.bank,10)||0)===0) && ((parseInt(o.lastLap,10)||0)===0) && !o.stats && !o.tasks && !o.achClaimed);
+    var trustCloudMG = preferLocal && !cloudLooksEmptyMG; // 強制雲端且雲端不是空殼
+    var inCoins = (o.coins!=null && isFinite(parseInt(o.coins,10))) ? (parseInt(o.coins,10)||0) : null;
+    var inBank  = (o.bank!=null  && isFinite(parseInt(o.bank,10)))  ? (parseInt(o.bank,10)||0)  : null;
+    if(trustCloudMG){
+      if(inCoins!=null) MG.coins = Math.max(0, inCoins);
+      if(inBank!=null)  MG.bank  = Math.max(0, inBank);
     } else {
-      MG.coins = Math.max(parseInt(MG.coins,10)||0, parseInt(o.coins,10)||0);
-      MG.bank = Math.max(parseInt(MG.bank,10)||0, parseInt(o.bank,10)||0);
+      // 一般模式/雲端空殼：保留本機較大值，避免被舊雲端/空資料清零
+      if(inCoins!=null) MG.coins = Math.max(parseInt(MG.coins,10)||0, Math.max(0,inCoins));
+      if(inBank!=null)  MG.bank  = Math.max(parseInt(MG.bank,10)||0, Math.max(0,inBank));
     }
     MG.lastSign = MG.lastSign || o.lastSign || '';
     MG.lastSpin = MG.lastSpin || o.lastSpin || '';
@@ -3431,11 +3543,18 @@
     var inStats = Object.assign({}, baseStats, (o.stats && typeof o.stats==='object')?o.stats:{});
     MG.stats = Object.assign({}, baseStats, MG.stats || {});
     Object.keys(baseStats).forEach(function(k){ MG.stats[k] = Math.max(parseInt(MG.stats[k],10)||0, parseInt(inStats[k],10)||0); });
-    if(preferLocal){
-      if(typeof o.lastLap==='number') MG.lastLap = Math.max(0, parseInt(o.lastLap,10)||0);
-      else MG.lastLap = Math.max(0, parseInt(G.lap,10)||0);
+    var cloudLap = (typeof o.lastLap==='number' || (o.lastLap!=null && !isNaN(parseInt(o.lastLap,10)))) ? Math.max(0, parseInt(o.lastLap,10)||0) : null;
+    if(trustCloudMG && cloudLap != null){
+      MG.lastLap = cloudLap;
+      if(MG.stats) MG.stats.laps = cloudLap;
+      if(MG.tasks && typeof MG.tasks==='object') MG.tasks.laps = Math.max(parseInt(MG.tasks.laps,10)||0, 0);
     } else {
-      MG.lastLap = Math.max((typeof MG.lastLap==='number'?MG.lastLap:(G.lap||0)), (typeof o.lastLap==='number'?o.lastLap:0), (G.lap||0));
+      MG.lastLap = Math.max((typeof MG.lastLap==='number'?MG.lastLap:(G.lap||0)), (cloudLap!=null?cloudLap:0), (G.lap||0));
+      if(MG.stats) MG.stats.laps = Math.max(parseInt(MG.stats.laps,10)||0, (cloudLap!=null?cloudLap:0), (G.lap||0), (parseInt(MG.lastLap,10)||0));
+    }
+    // 舊雲端髒資料保護：本機已有進度時，雲端空殼/極低值不回寫覆蓋 coins/bank/laps
+    if(!trustCloudMG && hasLocalMG && cloudLooksEmptyMG){
+      // keep local as-is
     }
     var inRT = (o.rewardTotals && typeof o.rewardTotals === 'object') ? o.rewardTotals : {};
     MG.rewardTotals = Object.assign({}, EMPTY_REWARD_TOTALS, MG.rewardTotals || {});

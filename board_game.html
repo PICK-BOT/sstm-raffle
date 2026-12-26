@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>大富翁走格子 v3.35 - SSTM</title>
+<title>大富翁走格子 v3.36 - SSTM</title>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -267,8 +267,9 @@ body.lowfx #msg{animation:none !important}
   border-radius:16px;padding:16px 16px 12px;min-width:230px;max-width:290px;display:none;
   box-shadow:0 8px 28px rgba(0,0,0,.6);font-family:'Microsoft YaHei',Arial,sans-serif}
 #bag-panel h4{color:#FFD93D;margin-bottom:10px;font-size:.95rem;padding-right:24px;position:relative}
-#bag-close-x{position:absolute;top:10px;right:10px;width:24px;height:24px;border:none;border-radius:50%;
-  background:rgba(255,100,100,.35);color:#fff;cursor:pointer;font-size:.9rem;line-height:1}
+#bag-close-x{position:absolute;top:8px;right:8px;width:32px;height:32px;border:none;border-radius:50%;
+  background:rgba(255,100,100,.35);color:#fff;cursor:pointer;font-size:1rem;line-height:1;z-index:5;
+  display:flex;align-items:center;justify-content:center;padding:0}
 #bag-close-x:hover{background:rgba(255,80,80,.55)}
 .bag-tip-icon{cursor:help;margin-left:4px;opacity:.75}
 .bag-item{display:flex;align-items:center;justify-content:space-between;
@@ -321,7 +322,7 @@ body.lowfx #msg{animation:none !important}
 #v3-alert-box{background:#1a1a2e;border:1px solid #666;border-radius:14px;padding:22px 26px;max-width:380px;text-align:center}
 #v3-alert-title{color:#FFD93D;font-size:1.05rem;margin-bottom:10px}
 #v3-alert-body{color:#ddd;font-size:.88rem;line-height:1.6;margin-bottom:16px}
-/* ===== v3.35 新手引导（手把手）：分步高亮 + 等待点击后推进 ===== */
+/* ===== v3.36 新手引导（手把手）：分步高亮 + 等待点击后推进 ===== */
 #bg-tutorial-overlay{display:none;position:fixed;inset:0;z-index:9997;pointer-events:none;align-items:center;justify-content:center}
 #bg-tutorial-box{background:#1a1a2e;border:1px solid #666;border-radius:14px;padding:22px 26px;max-width:520px;text-align:center;pointer-events:auto}
 #bg-tutorial-title{color:#FFD93D;font-size:1.05rem;margin-bottom:10px}
@@ -460,7 +461,7 @@ body.lowfx #msg{animation:none !important}
 <!-- ===== SCREEN 1: ID ===== -->
 <div id="screen-id" class="screen active">
   <div class="glass-card">
-    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.35</span></h2>
+    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.36</span></h2>
     <p>输入论坛 ID 与 UID 开始游戏</p>
     <input id="inp-id" class="inp" type="text" placeholder="论坛 ID" maxlength="50"
       onkeydown="if(event.key==='Enter')s1Confirm()">
@@ -516,7 +517,7 @@ body.lowfx #msg{animation:none !important}
 
 <!-- ===== SCREEN 3: MAIN ===== -->
 <div id="screen-main" class="screen">
-  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.35</span></h1>
+  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.36</span></h1>
 
   <div id="player-bar">
     <div id="p-avatar"></div>
@@ -637,7 +638,7 @@ body.lowfx #msg{animation:none !important}
   </div>
 </div>
 
-<!-- ===== TUTORIAL GUIDE (v3.35) ===== -->
+<!-- ===== TUTORIAL GUIDE (v3.36) ===== -->
 <div id="bg-tutorial-overlay" aria-live="polite">
   <div id="bg-tutorial-box">
     <div id="bg-tutorial-title"></div>
@@ -848,8 +849,9 @@ function bgCloudWriteGuardReason_(){
       return '';
     }
     var looksDefault = (lap===0 && (parseInt(G.pos,10)||0)===0 && (parseInt(G.rollCount,10)||0)===0 && (parseInt(G.moveCount,10)||0)===0 && coins<=1200 && bank===0);
-    if(maxLap === 0 && looksDefault && window.G && (G.__cloudChecked !== true)){
-      return 'unverified_default_state';
+    // �n���ݤw�ˬd�~���\�g�J�A�קK�Ұʮɹw�]��A���ƻ\�\�ݡ]���a localStorage �|���`�x�s�^
+    if(!hasImportOverride && window.G && G.__cloudChecked !== true){
+      return looksDefault ? 'unverified_default_state' : 'cloud_not_checked';
     }
     var reason = '';
     if(maxLap >= 5 && lap === 0) reason = 'lap_drop_to_zero';
@@ -900,7 +902,7 @@ function saveBoardV3ToGAS_(){
       if(window.MG){ mgCoins=parseInt(MG.coins,10)||0; mgBank=parseInt(MG.bank,10)||0; mgNet = (typeof MG.netWorth==='function')?MG.netWorth():(mgCoins+mgBank); }
     }catch(e){}
     var mgState=null; try{ if(window.__getMGPortableData) mgState=window.__getMGPortableData(); }catch(e){}
-      var extra=JSON.stringify({forumRemainder:G.forumRemainder,manualEarnedSnap:G.manualEarnedSnap,forumCreditedByDay:G.forumCreditedByDay,dice:G.dice,backpack:G.backpack||[],rewards:G.rewards||{},pos:G.pos||0,frozen:G.frozen||0,frozenAt:G.frozenAt||0,frozenForumBaseline:G.frozenForumBaseline||null,rollCount:G.rollCount||0,moveCount:G.moveCount||0,rewardTotals:mgTotals,coins:mgCoins,bank:mgBank,netWorth:mgNet,mg:mgState});
+      var extra=JSON.stringify({forumRemainder:G.forumRemainder,manualEarnedSnap:G.manualEarnedSnap,forumCreditedByDay:G.forumCreditedByDay,dice:G.dice,backpack:G.backpack||[],rewards:G.rewards||{},pos:G.pos||0,frozen:G.frozen||0,frozenAt:G.frozenAt||0,frozenForumBaseline:G.frozenForumBaseline||null,rollCount:G.rollCount||0,moveCount:G.moveCount||0,rewardTotals:mgTotals,coins:mgCoins,bank:mgBank,netWorth:mgNet,mg:mgState,boardLayout:(typeof window.getBoardLayoutData_==='function'?window.getBoardLayoutData_():null)});
     var qs='sheet=大富翁玩家进度&save=1&id='+encodeURIComponent(G.userId)
       +'&forum_uid='+encodeURIComponent(G.forumUid||'')
       +'&lap='+(G.lap||0)+'&pos='+(G.pos||0)
@@ -1986,6 +1988,9 @@ function moveSteps(steps, sourceLabel){
   var n0 = parseInt(steps,10);
   if(isNaN(n0) || n0===0){ endTurn(); return; }
   var n=Math.abs(n0), dir=n0>0?1:-1;
+  G.moveCount = (Math.max(0, parseInt(G.moveCount,10)||0)) + n;
+  try{ if(typeof window.saveV3State_==='function') window.saveV3State_(); }catch(e){}
+  G._cardLandingTriggered = false;
   var path=[], cur=(parseInt(G.pos,10)||0);
   for(var i=0;i<n;i++){ cur=(cur+dir+BOARD.length)%BOARD.length; path.push(cur); }
   animWalk(path,()=>{ G.pos=cur; hlCell(G.pos); updateBar(); triggerLandedCell_(sourceLabel||'移动'); });
@@ -1995,6 +2000,7 @@ function jumpTo(dest, sourceLabel){
   var d = parseInt(dest,10);
   if(isNaN(d)){ d = 0; }
   d = ((d % BOARD.length) + BOARD.length) % BOARD.length;
+  G._cardLandingTriggered = false;
   charMove(d,false);
   setTimeout(()=>{ G.pos=d; hlCell(d); updateBar();
     setSp('char-sprite','land');
@@ -2109,7 +2115,7 @@ function showFateCard(card,diceStr){
 function applyFate(card){
   var t=card && card.type, v=card ? card.value : undefined;
   G._cardLandingTriggered = false;
-  if(t==='freeze'){ var fv=Math.max(1,parseInt(v,10)||1); G.frozen=fv; if(!G.frozenAt) G.frozenAt=Date.now(); try{ if(typeof window.ensureFrozenMeta_==='function') window.ensureFrozenMeta_(); }catch(e){} updateBar(); setSp('char-sprite','frozen'); endTurn(); setMsg('冻结 '+fv+' 回合');
+  if(t==='freeze'){ var maxF = 1 + Math.floor(Math.max(0, parseInt((window.G&&G.lap)||0,10)||0) / 5); var fv=Math.min(Math.max(1,parseInt(v,10)||1), Math.max(1,maxF)); G.frozen=fv; if(!G.frozenAt) G.frozenAt=Date.now(); try{ if(typeof window.ensureFrozenMeta_==='function') window.ensureFrozenMeta_(); }catch(e){} updateBar(); setSp('char-sprite','frozen'); endTurn(); setMsg('冻结 '+fv+' 回合');
   } else if(t==='next_reward'){ jumpTo(nextRewardCell(),'命运卡前往奖励格');
   } else if(t==='goto_double'){ G.doubleNext=true; jumpTo(0,'命运卡回到起点');
   } else if(t==='double_next'){ G.doubleNext=true; endTurn(); setMsg('下次投骰点数翻倍！');
@@ -3451,6 +3457,6 @@ window.__applyPortableSaveData=async function(data){
     </div>
   </div>
 </div>
-<script src="board_game.js"></script>
+<script src="board_game_v3.36.js"></script>
 </body>
 </html>
