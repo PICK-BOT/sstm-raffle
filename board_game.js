@@ -2086,15 +2086,11 @@
       // 兼容旧格式：extra 本身像 medals
       if(!cloudMedals && ex && typeof ex==='object' && ('permCurrent' in ex || 'legacyChances' in ex || 'tentacle30d' in ex)) cloudMedals = ex;
       if(cloudMedals){
-        G.medals = G.medals || {permCurrent:false,legacyChances:0,letter30d:0,current30d:0,tentacle30d:0,log:[]};
-        G.medals.permCurrent = !!(G.medals.permCurrent || cloudMedals.permCurrent);
-        ['legacyChances','letter30d','current30d','tentacle30d'].forEach(function(k){ G.medals[k] = Math.max(parseInt(G.medals[k],10)||0, parseInt(cloudMedals[k],10)||0); });
-        if(Array.isArray(cloudMedals.log) && cloudMedals.log.length > ((G.medals.log||[]).length)) G.medals.log = cloudMedals.log;
+        G.medals = {permCurrent:!!cloudMedals.permCurrent,legacyChances:0,letter30d:0,current30d:0,tentacle30d:0,log:[]};
+        ['legacyChances','letter30d','current30d','tentacle30d'].forEach(function(k){ G.medals[k] = Math.max(0, parseInt(cloudMedals[k],10)||0); });
+        G.medals.log = Array.isArray(cloudMedals.log) ? cloudMedals.log.slice(-80) : [];
       }
       if(Array.isArray(ex.boardLayout)){
-        try{ if(typeof applyBoardLayoutData_==='function') applyBoardLayoutData_(ex.boardLayout); else if(typeof window.applyBoardLayoutData_==='function') window.applyBoardLayoutData_(ex.boardLayout); if(typeof saveBoardLayout_==='function') saveBoardLayout_(); }catch(e){}
-      }
-            if(Array.isArray(ex.boardLayout)){
         try{ if(typeof applyBoardLayoutData_==='function') applyBoardLayoutData_(ex.boardLayout); else if(typeof window.applyBoardLayoutData_==='function') window.applyBoardLayoutData_(ex.boardLayout); if(typeof saveBoardLayout_==='function') saveBoardLayout_(); }catch(e){}
       }
 if(ex.unlocked && typeof ex.unlocked==='object'){
@@ -2351,7 +2347,16 @@ if(ex.unlocked && typeof ex.unlocked==='object'){
         G.medals = G.medals || {permCurrent:false,legacyChances:0,letter30d:0,current30d:0,tentacle30d:0,log:[]};
         G.medals.permCurrent = !!(G.medals.permCurrent || cloudMedals.permCurrent);
         ['legacyChances','letter30d','current30d','tentacle30d'].forEach(function(k){ G.medals[k] = Math.max(parseInt(G.medals[k],10)||0, parseInt(cloudMedals[k],10)||0); });
-        if(Array.isArray(cloudMedals.log) && cloudMedals.log.length > ((G.medals.log||[]).length)) G.medals.log = cloudMedals.log;
+        if(Array.isArray(cloudMedals.log) || Array.isArray(G.medals.log)){
+          var _seen={}, _ml=[];
+          (cloudMedals.log||[]).concat(G.medals.log||[]).forEach(function(it){
+            if(!it) return;
+            var _k=String(it.name||'')+'|'+String(it.at||'')+'|'+String(it.icon||'');
+            if(_seen[_k]) return; _seen[_k]=1; _ml.push(it);
+          });
+          _ml.sort(function(a,b){ return String((b&&b.at)||'').localeCompare(String((a&&a.at)||'')); });
+          G.medals.log=_ml.slice(0,80);
+        }
       }
       if(Array.isArray(ex.boardLayout)){
         try{ if(typeof applyBoardLayoutData_==='function') applyBoardLayoutData_(ex.boardLayout); else if(typeof window.applyBoardLayoutData_==='function') window.applyBoardLayoutData_(ex.boardLayout); if(typeof saveBoardLayout_==='function') saveBoardLayout_(); }catch(e){}
@@ -2410,6 +2415,7 @@ if(ex.unlocked && typeof ex.unlocked==='object'){
       try{ if(typeof updateDiceUI==='function') updateDiceUI(); if(typeof updateBar==='function') updateBar(); if(typeof updateBackpackBtn==='function') updateBackpackBtn(); if(typeof updateRewardBar_==='function') updateRewardBar_(); }catch(e){}
       if(G.frozen>0){ try{ if(typeof showFreezeOv==='function') showFreezeOv(); }catch(e){} }
       try{ if(window.G){ G.__cloudStateMerged = true; G.__cloudMergedAt = Date.now(); G.__cloudMergeError = ''; } }catch(e){}
+      try{ var _gmsg=document.getElementById('bg-cloud-guard-msg'); if(_gmsg){ _gmsg.style.display='none'; _gmsg.textContent=''; } }catch(e){}
       return true;
     }catch(e){ try{ if(window.G){ G.__cloudStateMerged = false; G.__cloudMergeError = String(e&&e.message||e); G.__cloudMergeFailedAt = Date.now(); } }catch(e2){} console.warn('[board_game] applyCloudBoardState_ failed', e); return false; }
   }

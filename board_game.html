@@ -1858,6 +1858,9 @@ function doRoll(){
     var from=G.pos;
     var path=[];
     for(var s=1;s<=r.result;s++) path.push((from+s)%BOARD.length);
+    G.moveCount = (Math.max(0, parseInt(G.moveCount,10)||0)) + r.result;
+    G.rollCount = (Math.max(0, parseInt(G.rollCount,10)||0)) + 1;
+    try{ if(typeof window.saveV3State_==='function') window.saveV3State_(); }catch(e){}
 
     setTimeout(()=>{
       animWalk(path,()=>{
@@ -3457,6 +3460,6 @@ window.__applyPortableSaveData=async function(data){
     </div>
   </div>
 </div>
-<script src="board_game_v3.36.js"></script>
+<script src="board_game.js"></script>
 </body>
 </html>
