@@ -358,12 +358,19 @@
   }
 
   function rollRewardDiceDrop_(){
-    if(G.lap < 5) return;
-    var r = Math.random();
-    if(G.lap >= 10 && r < 0.06){ G.dice[10] = (G.dice[10] || 0) + 1; setMsg('奖励掉落：d10 ×1'); saveBalance(); return; }
-    if(G.lap >= 10 && r < 0.11){ G.dice[12] = (G.dice[12] || 0) + 1; setMsg('奖励掉落：d12 ×1'); saveBalance(); return; }
-    if(r < 0.1){ G.dice[6] = (G.dice[6] || 0) + 1; setMsg('奖励掉落：d6 ×1'); saveBalance(); return; }
-    if(r < 0.18){ G.dice[8] = (G.dice[8] || 0) + 1; setMsg('奖励掉落：d8 ×1'); saveBalance(); return; }
+    if(G.lap < 5) return '';
+    var r = Math.random(), t = 0;
+    if(G.lap >= 10 && r < 0.06) t = 10;
+    else if(G.lap >= 10 && r < 0.11) t = 12;
+    else if(r < 0.1) t = 6;
+    else if(r < 0.18) t = 8;
+    if(!t) return '';
+    G.dice = G.dice || {};
+    G.dice[t] = (G.dice[t] || 0) + 1;
+    if(typeof updateDiceUI === 'function') updateDiceUI();
+    try{ saveBalance(); }catch(e){}
+    try{ if(typeof saveV3State_==='function') saveV3State_(); }catch(e){}
+    return '🎁 奖励掉落：d' + t + ' ×1';
   }
 
   function countBackpack_(type){
@@ -1399,8 +1406,10 @@
 
   var _origApplyCell = applyCell;
   applyCell = function(cell, dice, raw, result){
-    if(cell.type === '奖励' && Math.random() < 0.08) addWarmthCharm_();
-    rollRewardDiceDrop_();
+    var drops = [];
+    if(cell.type === '奖励' && Math.random() < 0.08){ addWarmthCharm_(); drops.push('🧣 奖励掉落：保暖符 ×1'); }
+    var diceDrop = rollRewardDiceDrop_();
+    if(diceDrop) drops.push(diceDrop);
         var em = G._v3EffectMult || 1;
     var c = cell;
     // 冻结不随倍数放大：依格子/圈数规则决定回合数（至少1）
@@ -1411,6 +1420,17 @@
       c = Object.assign({}, cell, { freeze: capped });
     }
     _origApplyCell(c, dice, raw, result);
+    if(drops.length){
+      var dropTxt = drops.join('、');
+      try{
+        var desc = document.getElementById('ov-desc');
+        if(desc && document.getElementById('overlay').style.display === 'flex'){
+          desc.textContent = (desc.textContent ? desc.textContent + '\n\n' : '') + dropTxt;
+        }
+        var cm = document.getElementById('center-msg');
+        if(cm) cm.textContent = (cm.textContent ? cm.textContent + ' ｜ ' : '') + dropTxt;
+      }catch(e){}
+    }
     // 倍数要保留到奖励/惩罚弹窗点确认时；结束时再由 endTurn 清理。
   };
   window.applyCell = applyCell;
