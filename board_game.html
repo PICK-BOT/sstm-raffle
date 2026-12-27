@@ -826,6 +826,8 @@ function bgCloudWriteGuardReason_(){
     var key = 'bgame_cloud_guard_' + id;
     var guard = null;
     try{ guard = JSON.parse(localStorage.getItem(key)||'null'); }catch(e){}
+    var remoteCoins = (window.G && G.__cloudRemoteCoins!=null) ? parseInt(G.__cloudRemoteCoins,10) : NaN;
+    var remoteLap = (window.G && G.__cloudRemoteLap!=null) ? parseInt(G.__cloudRemoteLap,10) : 0;
     guard = guard && typeof guard==='object' ? guard : {};
     var maxLap = Math.max(0, parseInt(guard.maxLap||0,10)||0);
     var maxCoins = Math.max(0, parseInt(guard.maxCoins||0,10)||0);
@@ -857,6 +859,10 @@ function bgCloudWriteGuardReason_(){
     if(maxLap >= 5 && lap === 0) reason = 'lap_drop_to_zero';
     else if(maxLap >= 30 && lap + 30 < maxLap) reason = 'lap_sudden_drop';
     if(!reason && maxLap === 0 && window.G && G.__cloudHasRecord && looksDefault) reason = 'default_over_cloud_record';
+    // 本機圈數遠落後雲端但金幣異常飆高：本機讀檔失敗的假金幣，禁止回寫避免合併出超高金幣
+    var refLap = Math.max(maxLap, remoteLap);
+    if(!hasImportOverride && !isNaN(remoteCoins) && refLap >= 5 && lap + 3 < refLap
+       && coins > remoteCoins + 5000 && coins > remoteCoins * 2) reason = 'coin_lap_mismatch';
     if((parseInt(G.frozen,10)||0) >= 99 && !G.forumTask) reason = 'abnormal_frozen';
     if((parseInt(G.frozen,10)||0) > 30 && !G.forumTask) reason = 'abnormal_frozen';
     if(!reason){
@@ -873,6 +879,18 @@ function bgCloudWriteGuardReason_(){
   }catch(e){ return ''; }
 }
 window.bgCloudWriteGuardReason_ = bgCloudWriteGuardReason_;
+function bgShowCloudGuardMsg_(reason){
+  try{
+    var msg = document.getElementById('bg-cloud-guard-msg');
+    if(!msg) return;
+    if(reason==='cloud_not_merged' || reason==='cloud_not_checked' || reason==='unverified_default_state'){
+      msg.style.display='none'; msg.textContent=''; return;
+    }
+    msg.style.display='block';
+    msg.textContent = '⚠️ 偵測到異常資料變化（'+reason+'），已暫停雲端覆蓋。請按「☁️ 從雲端拉取資料」或重新讀取正確存檔確認。';
+  }catch(e){}
+}
+window.bgShowCloudGuardMsg_ = bgShowCloudGuardMsg_;
 function bgResetCloudGuard_(lap){
   try{
     var id = (window.G && G.userId) ? String(G.userId) : '';
@@ -890,10 +908,7 @@ function saveBoardV3ToGAS_(){
     var _guardReason = (typeof bgCloudWriteGuardReason_==='function') ? bgCloudWriteGuardReason_() : '';
     if(_guardReason){
       console.warn('[board_game] skip cloud save due to guard:', _guardReason, 'lap=', G.lap, 'user=', G.userId);
-      try{
-        var msg = document.getElementById('bg-cloud-guard-msg');
-        if(msg){ msg.style.display='block'; msg.textContent = '⚠️ 偵測到異常資料變化（'+_guardReason+'），已暫停雲端覆蓋。請按「☁️ 從雲端拉取資料」或重新讀取正確存檔確認。'; }
-      }catch(e){}
+      try{ if(typeof bgShowCloudGuardMsg_==='function') bgShowCloudGuardMsg_(_guardReason); }catch(e){}
       return;
     }
     var mgTotals = null, mgCoins=0, mgBank=0, mgNet=0;
@@ -1218,7 +1233,7 @@ function saveBalance(){
       var reason = bgCloudWriteGuardReason_();
       if(reason){
         console.warn('[board_game] skip saveBalance due to guard:', reason);
-        var msg=document.getElementById('bg-cloud-guard-msg'); if(msg){ msg.style.display='block'; msg.textContent='⚠️ 偵測到異常資料變化（'+reason+'），已暫停雲端覆蓋，請先確認/讀檔/從雲端拉取正確資料。'; }
+        try{ if(typeof bgShowCloudGuardMsg_==='function') bgShowCloudGuardMsg_(reason); }catch(e){}
         return;
       }
     }
@@ -2363,10 +2378,11 @@ function addRewardFromText_(text){
     var add=parseInt(m[1],10)||0;
     var seisoCur=Math.max(0,parseInt(G.rewards.seiso,10)||0);
     if(seisoCur > SEISO_CAP){ seisoCur = SEISO_CAP; G.rewards.seiso = seisoCur; }
-    // 棋盘奖励达到上限后不再增加节操，由 v3.3 奖励包装层折算成金币。
-    if(seisoCur + add <= SEISO_CAP){
-      G.rewards.seiso=seisoCur+add;
-      noteMGTotal_('seiso', add);
+    // 补到上限为止，避免 4995 拿到 +10 时整份不加、卡在 4995
+    var realAdd = Math.min(add, Math.max(0, SEISO_CAP - seisoCur));
+    if(realAdd > 0){
+      G.rewards.seiso=seisoCur+realAdd;
+      noteMGTotal_('seiso', realAdd);
     }
   }
   m=s.match(/羽毛\+(\d+)/);
@@ -2374,10 +2390,10 @@ function addRewardFromText_(text){
     var addF=parseInt(m[1],10)||0;
     var featherCur=Math.max(0,parseInt(G.rewards.feather,10)||0);
     if(featherCur > FEATHER_CAP){ featherCur = FEATHER_CAP; G.rewards.feather = featherCur; }
-    // 棋盘奖励达到上限后不再增加羽毛，由 v3.3 奖励包装层折算成金币。
-    if(featherCur + addF <= FEATHER_CAP){
-      G.rewards.feather=featherCur+addF;
-      noteMGTotal_('feather', addF);
+    var realAddF = Math.min(addF, Math.max(0, FEATHER_CAP - featherCur));
+    if(realAddF > 0){
+      G.rewards.feather=featherCur+realAddF;
+      noteMGTotal_('feather', realAddF);
     }
   }
   if(/30天.*本期|本期.*30天/.test(s)){
@@ -2456,7 +2472,7 @@ function bagItemInfo_(type){
   var m={
     warmth:{name:'保暖符',icon:'🧣',desc:'冻结时使用 1 个，立即减少 1 回合冻结。取得：奖励格有概率掉落 / 商店购买。'},
     peace:{name:'平安符',icon:'🛡',desc:'遭遇「退后」惩罚时可选择使用，抵消本次退后效果。取得：机会卡 / 商店购买。'},
-    unfreeze:{name:'解冻道具',icon:'🔓',desc:'冻结时使用 1 个，立即减少 1 回合冻结。取得：机会卡。'}
+    unfreeze:{name:'解冻道具',icon:'🔓',desc:'冻结时使用 1 个，立即解除所有冻结回合。取得：机会卡。'}
   };
   return m[type]||{name:type,icon:'🎁',desc:'特殊道具，可在需要时使用。'};
 }
@@ -2542,11 +2558,17 @@ function useBackpackItem(type){
   if(type==='unfreeze'||type==='warmth'){
     if(G.frozen===0){ setMsg(type==='warmth'?'当前未被冻结，无需使用保暖符':'当前未被冻结，无需使用解冻道具'); return; }
     G.backpack.splice(idx,1);
-    G.frozen=Math.max(0,G.frozen-1);
+    if(type==='unfreeze'){
+      G.frozen=0; G.frozenAt=0; G.frozenForumBaseline=null; G.forumTask=null;
+    } else {
+      G.frozen=Math.max(0,G.frozen-1);
+    }
     updateBar(); updateBackpackBtn(); syncBackpack();
     if(typeof renderWarmthBar_==='function') renderWarmthBar_();
     if(G.frozen===0){ setSp('char-sprite','idle'); setSp('p-avatar','idle'); setSp('center-char','idle'); }
     G.pending=false; updateDiceUI();
+    try{ if(typeof saveV3State_==='function') saveV3State_(); }catch(e){}
+    try{ if(typeof saveBoardV3ToGAS_==='function') saveBoardV3ToGAS_(); }catch(e){}
     setMsg((type==='warmth'?'使用保暖符':'使用解冻道具')+'，剩余冻结 '+G.frozen+' 回');
   }
   var panel=document.getElementById('bag-panel');

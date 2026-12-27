@@ -428,8 +428,14 @@
     if(G.medals.letter30d) chips.push('字母30天' + G.medals.letter30d);
     chips.push('第' + (G.lap || 0) + '圈');
     (G.medals.log || []).slice(0, 4).forEach(function(x){
-      chips.push((x.icon || '') + (x.name || '').slice(0, 8));
+      var name = String((x && x.name) || '');
+      // 永久本期已由摘要 chip 顯示，避免重複（含舊雲端資料）
+      if(G.medals.permCurrent && /永久本期/.test(name)) return;
+      chips.push(((x && x.icon) || '') + name.slice(0, 8));
     });
+    // 去重（保序），避免舊資料/重複 log 造成同一標籤顯示兩次
+    var _seenChip = Object.create(null);
+    chips = chips.filter(function(t){ var k=String(t); if(_seenChip[k]) return false; _seenChip[k]=1; return true; });
     list.innerHTML = chips.map(function(t){
       return '<span class="bg-rw-chip">' + t + '</span>';
     }).join('');
@@ -549,6 +555,13 @@
       if(o.autoUseItems != null) G.autoUseItems = !!o.autoUseItems;
       if(o.diceMult != null) G.diceMult = parseInt(o.diceMult,10)||1;
       try{ if(typeof sanitizeRuntimeState_==='function') sanitizeRuntimeState_('loadV3State_'); }catch(e){}
+    }catch(e){}
+    // 本機 v3 state 缺損時，從 MG 補回圈數，避免「0 圈 + 過去累積金幣」的偽狀態
+    try{
+      if(window.MG && (parseInt(G.lap,10)||0)===0 && !(typeof getImportOverride_==='function' && getImportOverride_())){
+        var _mgLap = Math.max(parseInt(MG.lastLap,10)||0, (MG.stats&&parseInt(MG.stats.laps,10))||0, (MG.tasks&&parseInt(MG.tasks.laps,10))||0);
+        if(_mgLap > 0) G.lap = _mgLap;
+      }
     }catch(e){}
   }
 
@@ -1662,6 +1675,22 @@
     }catch(e){ console.warn('IMG.xlsx', e); }
   }
 
+  function syncCloudBoardStateOnLogin_(){
+    if(typeof fetchBoardStateFromCloud_!=='function' || typeof applyCloudBoardState_!=='function') return;
+    var attempt = 0;
+    function go(){
+      fetchBoardStateFromCloud_().then(function(d){
+        if(d && d.ok){
+          if(d.found) applyCloudBoardState_(d);
+          else try{ if(window.G){ G.__cloudChecked=true; G.__cloudHasRecord=false; G.__cloudStateMerged=true; G.__cloudNoRecord=true; } }catch(e){}
+          return;
+        }
+        if(++attempt < 3) setTimeout(go, 1500 * attempt);
+      }).catch(function(){ if(++attempt < 3) setTimeout(go, 1500 * attempt); });
+    }
+    go();
+  }
+
   var _origS2 = s2Start;
   s2Start = function(){
     loadV3State_(G.userId);
@@ -1679,11 +1708,7 @@
     if(G.frozen>0){ try{ if(typeof showFreezeOv==='function') showFreezeOv(); }catch(e){} }
     runTutorial_();
     // 先拉雲端合併，再存檔；避免新裝置/Edge 先把空狀態覆蓋雲端
-    try{
-      if(typeof fetchBoardStateFromCloud_==='function' && typeof applyCloudBoardState_==='function'){
-        fetchBoardStateFromCloud_().then(function(d){ if(d&&d.ok&&d.found) applyCloudBoardState_(d); }).catch(function(){});
-      }
-    }catch(e){}
+    try{ syncCloudBoardStateOnLogin_(); }catch(e){}
   };
   window.s2Start = s2Start;
 
@@ -1702,11 +1727,7 @@
     updateLapUI_(); updateMultUI_(); renderRewardPanel_(); renderWarmthBar_(); updateForumRemainderUI_();
     if(G.frozen>0){ try{ if(typeof showFreezeOv==='function') showFreezeOv(); }catch(e){} }
     runTutorial_();
-    try{
-      if(typeof fetchBoardStateFromCloud_==='function' && typeof applyCloudBoardState_==='function'){
-        fetchBoardStateFromCloud_().then(function(d){ if(d&&d.ok&&d.found) applyCloudBoardState_(d); }).catch(function(){});
-      }
-    }catch(e){}
+    try{ syncCloudBoardStateOnLogin_(); }catch(e){}
   };
   window.useBalance = useBalance;
 
@@ -2374,7 +2395,22 @@ if(ex.unlocked && typeof ex.unlocked==='object'){
       }
       // 還原雲端 MG（成就領取/統計/金幣銀行等）—取較大值合併，避免覆蓋本地較新進度
       var __importLocked = !!(__impOv && __impOv.lap != null);
-      try{ if(ex.mg && typeof window.__mergeMGPortableData==='function') window.__mergeMGPortableData(ex.mg, {preferLocal: __importLocked}); }catch(e){}
+      var __cloudLapNum = (r.lap!=null && !isNaN(parseInt(r.lap,10))) ? Math.max(0,parseInt(r.lap,10)||0) : 0;
+      var __cloudCoinsNum = (r.coins!=null && !isNaN(parseInt(r.coins,10))) ? Math.max(0,parseInt(r.coins,10)||0) : ((ex.mg&&ex.mg.coins!=null)?Math.max(0,parseInt(ex.mg.coins,10)||0):0);
+      var __localLapBefore = _lLap;
+      var __localCoinsBefore = window.MG ? (parseInt(MG.coins,10)||0) : 0;
+      try{ if(window.G){ G.__cloudRemoteCoins = __cloudCoinsNum; G.__cloudRemoteLap = __cloudLapNum; } }catch(e){}
+      var __coinLapMismatch = !__importLocked && __cloudLapNum >= 5 && __localLapBefore + 3 < __cloudLapNum
+        && __localCoinsBefore > __cloudCoinsNum + 5000 && __localCoinsBefore > __cloudCoinsNum * 2;
+      try{ if(ex.mg && typeof window.__mergeMGPortableData==='function') window.__mergeMGPortableData(ex.mg, {preferLocal: (__importLocked || __coinLapMismatch)}); }catch(e){}
+      if(__coinLapMismatch && window.MG){
+        try{
+          MG.coins = __cloudCoinsNum;
+          if(typeof window.saveMG==='function') window.saveMG();
+          try{ renderBar(); }catch(e){}
+          console.warn('[board_game] coin_lap_mismatch: local coins discarded in favor of cloud', __localCoinsBefore, '->', __cloudCoinsNum);
+        }catch(e){}
+      }
       try{
         if(__importLocked && window.MG){
           var forcedLap = Math.max(0, parseInt(G.lap,10)||0);
@@ -3103,8 +3139,8 @@ if(ex.unlocked && typeof ex.unlocked==='object'){
       var cap = p.kind === 'seiso' ? 5000 : 2000;
       var cur = Math.max(0, parseInt(G.rewards[p.kind], 10) || 0);
       if(cur > cap){ cur = cap; G.rewards[p.kind] = cap; }
-      // 超过上限时，本次抽奖奖励整体转为 30 天勋章。
-      if(cur + (parseInt(p.amount, 10) || 0) > cap) return pickRandom_(wheelMedalPool_());
+      // 已满才转为 30 天勋章；未满时只补到上限，让 4995 能升到 5000。
+      if(cur >= cap) return pickRandom_(wheelMedalPool_());
     }
     return p;
   }
@@ -3114,9 +3150,11 @@ if(ex.unlocked && typeof ex.unlocked==='object'){
     if(p.id === 'medalCurrent30d' && G.medals && G.medals.permCurrent) p = pickRandom_(wheelMedalPool_());
     if(p.kind === 'seiso' || p.kind === 'feather'){
       if(!G.rewards) G.rewards = {seiso:0, feather:0};
-      var cur = parseInt(G.rewards[p.kind], 10) || 0;
-      G.rewards[p.kind] = cur + (parseInt(p.amount, 10) || 0);
-      noteRewardTotal(p.kind, p.amount);
+      var cap = p.kind === 'seiso' ? 5000 : 2000;
+      var cur = Math.max(0, parseInt(G.rewards[p.kind], 10) || 0);
+      var realAdd = Math.min(parseInt(p.amount, 10) || 0, Math.max(0, cap - cur));
+      G.rewards[p.kind] = Math.min(cap, cur + realAdd);
+      noteRewardTotal(p.kind, realAdd);
       if(typeof saveRewards_ === 'function') saveRewards_(G.userId);
       if(typeof updateRewardBar_ === 'function') updateRewardBar_();
     }else{
@@ -3377,7 +3415,7 @@ if(ex.unlocked && typeof ex.unlocked==='object'){
     var info = {
       warmth:{name:'保暖符', desc:'冻结时使用 1 个，立即减少 1 回合冻结。可在奖励格掉落或在商店购买。'},
       peace:{name:'平安符', desc:'遭遇「退后」惩罚时可选择使用，抵消本次退后效果。可在机会卡获得或在商店购买。'},
-      unfreeze:{name:'解冻道具', desc:'冻结时使用 1 个，立即减少 1 回合冻结。'}
+      unfreeze:{name:'解冻道具', desc:'冻结时使用 1 个，立即解除所有冻结回合。'}
     }[type] || {name:type, desc:'特殊道具，可在需要时使用。'};
     if(typeof showOv === 'function'){
       try{
@@ -3456,9 +3494,9 @@ if(ex.unlocked && typeof ex.unlocked==='object'){
       if(typeof t === 'string'){
         var em = (typeof G !== 'undefined' && G._v3EffectMult) ? G._v3EffectMult : 1;
         var m = t.match(/节操\+(\d+)/);
-        if(m) addCoins((parseInt(m[1],10)||0) * 10 * em, '奖励格');
+        if(m) addCoins((parseInt(m[1],10)||0) * em, '奖励格');
         var f = t.match(/羽毛\+(\d+)/);
-        if(f) addCoins((parseInt(f[1],10)||0) * 5 * em, '奖励格');
+        if(f) addCoins((parseInt(f[1],10)||0) * em, '奖励格');
       }
     }catch(e){}
     return r;
