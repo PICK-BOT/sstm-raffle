@@ -549,7 +549,7 @@ body.lowfx #msg{animation:none !important}
   <div id="controls">
   <div id="bg-fullscreen-tip" style="display:none;width:100%;max-width:980px;margin:0 auto 6px;padding:8px 10px;border-radius:10px;background:rgba(255,193,7,.14);border:1px solid rgba(255,193,7,.35);color:#ffe9a6;font-size:.82rem;line-height:1.45;text-align:center">
     建議使用全螢幕遊玩，可減少棋盤抖動與顯示異常。
-    <button onclick="window.bgRequestFullscreen_&&window.bgRequestFullscreen_()" style="margin-left:8px;padding:4px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.12);color:#fff;cursor:pointer;font-size:.78rem">進入全螢幕</button>
+    <button onclick="window.bgRequestFullscreen_&&window.bgRequestFullscreen_()" style="margin-left:8px;padding:4px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.12);color:#fff;cursor:pointer;font-size:.78rem">全屏</button>
     <button onclick="window.bgDismissFullscreenTip_&&window.bgDismissFullscreenTip_()" style="margin-left:4px;padding:4px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:transparent;color:#ddd;cursor:pointer;font-size:.78rem">知道了</button>
 </div>
   <div id="bg-cloud-guard-msg" style="display:none;width:100%;max-width:980px;margin:0 auto 6px;padding:8px 10px;border-radius:10px;background:rgba(255,100,100,.14);border:1px solid rgba(255,100,100,.35);color:#ffd6d6;font-size:.82rem;line-height:1.45;text-align:center"></div>
@@ -2018,9 +2018,14 @@ function jumpTo(dest, sourceLabel){
   var d = parseInt(dest,10);
   if(isNaN(d)){ d = 0; }
   d = ((d % BOARD.length) + BOARD.length) % BOARD.length;
+  var from = (typeof G!=='undefined' && G.pos!=null) ? G.pos : 0;
   G._cardLandingTriggered = false;
   charMove(d,false);
   setTimeout(()=>{ G.pos=d; hlCell(d); updateBar();
+    try{
+      if(typeof recordLapsOnJump_==='function') recordLapsOnJump_(from, d);
+      else if(d===0 && from!==0 && typeof onLapComplete_==='function') onLapComplete_();
+    }catch(e){}
     setSp('char-sprite','land');
     document.getElementById('center-msg').textContent='传送到格 '+d;
     triggerLandedCell_(sourceLabel||'传送');
