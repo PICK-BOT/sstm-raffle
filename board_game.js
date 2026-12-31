@@ -2603,6 +2603,21 @@ if(ex.unlocked && typeof ex.unlocked==='object'){
       }));
     }catch(e){}
   }
+  function repairSignStreak_(){
+    try{
+      var _rs = parseInt(MG.stats && MG.stats.signs,10) || 0;
+      var _rk = parseInt(MG.signStreak,10) || 0;
+      var _rl = MG.lastSign || '';
+      var _rtoday = (typeof mgToday==='function') ? mgToday() : '';
+      var _ryday = (typeof mgYesterday==='function') ? mgYesterday() : '';
+      var _ractive = (_rl && (_rl === _rtoday || _rl === _ryday));
+      // 僅修復舊 bug 第一輪重置模式（8->1 ... 14->7），避免誤判
+      if(_ractive && _rs >= 8 && _rs <= 14 && _rk >= 1 && _rk <= 7 && _rk === (_rs - 7)){
+        MG.signStreak = _rs;
+        if(typeof saveMG==='function') saveMG();
+      }
+    }catch(_re){}
+  }
   function loadMG(){
     var raw = null;
     try{ raw = localStorage.getItem(mgKey()); }catch(e){}
@@ -2634,6 +2649,7 @@ if(ex.unlocked && typeof ex.unlocked==='object'){
       MG.lastLap = Math.max(Math.max(0, parseInt(_savedLap,10)||0), Math.max(0, parseInt(G.lap,10)||0));
       MG.rewardTotals = Object.assign({}, EMPTY_REWARD_TOTALS, (o.rewardTotals && typeof o.rewardTotals === 'object') ? o.rewardTotals : {});
       MG.lastWheelResult = o.lastWheelResult || '';
+      repairSignStreak_();
     MG.ui = (o.ui && typeof o.ui === 'object') ? o.ui : (MG.ui || {achCollapsed:{}});
       MG.signCheck = (o.signCheck && typeof o.signCheck === 'object') ? o.signCheck : {date:'', count:0};
       ensureRewardTotals_();
@@ -2964,12 +2980,14 @@ if(ex.unlocked && typeof ex.unlocked==='object'){
     }
     if(name === 'sign'){
       ensureDaily();
+      repairSignStreak_();
       var signed = MG.lastSign === mgToday();
-      var nextStreak = signed ? MG.signStreak : (MG.signStreak >= 7 ? 1 : MG.signStreak + 1);
-      var rewardNow = 300 + Math.max(1,nextStreak) * 100;
+      var nextStreak = signed ? (MG.signStreak||0) : ((MG.signStreak||0) + 1);
+      var cycleDay = ((Math.max(1,nextStreak) - 1) % 7) + 1;
+      var rewardNow = 300 + cycleDay * 100;
       var days = '';
       for(var sd=1; sd<=7; sd++){
-        var active = (signed ? MG.signStreak : nextStreak) === sd;
+        var active = cycleDay === sd;
         days += '<div style="flex:1;text-align:center;padding:6px 2px;border-radius:8px;' +
           (active?'background:rgba(255,215,0,.2);border:1px solid rgba(255,215,0,.55)':'background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1)') + '">' +
           '<div style="font-size:.62rem;color:rgba(255,255,255,.55)">第'+sd+'天</div>' +
@@ -3077,12 +3095,12 @@ if(ex.unlocked && typeof ex.unlocked==='object'){
 
     if(MG.lastSign === mgYesterday()) MG.signStreak = (MG.signStreak || 0) + 1;
     else MG.signStreak = 1;
-    if(MG.signStreak > 7) MG.signStreak = 1;
     MG.lastSign = today;
     MG.stats.signs = (MG.stats.signs || 0) + 1;
-    var reward = 300 + MG.signStreak * 100;
+    var signCycleDay = ((Math.max(1, MG.signStreak) - 1) % 7) + 1;
+    var reward = 300 + signCycleDay * 100;
     addCoins(reward, '每日签到');
-    if(MG.signStreak === 7){
+    if(MG.signStreak % 7 === 0){
       G.dice = G.dice || {}; G.dice[6] = (G.dice[6] || 0) + 1;
       if(typeof updateDiceUI === 'function') updateDiceUI();
     }

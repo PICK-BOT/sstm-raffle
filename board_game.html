@@ -2,8 +2,11 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>大富翁走格子 v3.36 - SSTM</title>
+<title>大富翁走格子 v3.37 - SSTM</title>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -322,7 +325,7 @@ body.lowfx #msg{animation:none !important}
 #v3-alert-box{background:#1a1a2e;border:1px solid #666;border-radius:14px;padding:22px 26px;max-width:380px;text-align:center}
 #v3-alert-title{color:#FFD93D;font-size:1.05rem;margin-bottom:10px}
 #v3-alert-body{color:#ddd;font-size:.88rem;line-height:1.6;margin-bottom:16px}
-/* ===== v3.36 新手引导（手把手）：分步高亮 + 等待点击后推进 ===== */
+/* ===== v3.37 新手引导（手把手）：分步高亮 + 等待点击后推进 ===== */
 #bg-tutorial-overlay{display:none;position:fixed;inset:0;z-index:9997;pointer-events:none;align-items:center;justify-content:center}
 #bg-tutorial-box{background:#1a1a2e;border:1px solid #666;border-radius:14px;padding:22px 26px;max-width:520px;text-align:center;pointer-events:auto}
 #bg-tutorial-title{color:#FFD93D;font-size:1.05rem;margin-bottom:10px}
@@ -461,7 +464,7 @@ body.lowfx #msg{animation:none !important}
 <!-- ===== SCREEN 1: ID ===== -->
 <div id="screen-id" class="screen active">
   <div class="glass-card">
-    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.36</span></h2>
+    <h2>🎲 大富翁走格子 <span style="font-size:.6em;opacity:.55;font-weight:400">v3.37</span></h2>
     <p>输入论坛 ID 与 UID 开始游戏</p>
     <input id="inp-id" class="inp" type="text" placeholder="论坛 ID" maxlength="50"
       onkeydown="if(event.key==='Enter')s1Confirm()">
@@ -517,7 +520,7 @@ body.lowfx #msg{animation:none !important}
 
 <!-- ===== SCREEN 3: MAIN ===== -->
 <div id="screen-main" class="screen">
-  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.36</span></h1>
+  <h1 style="font-size:clamp(1rem,2.3vh,1.4rem);margin-bottom:3px">🎲 大富翁走格子 <span style="font-size:.55em;opacity:.6;font-weight:400">v3.37</span></h1>
 
   <div id="player-bar">
     <div id="p-avatar"></div>
@@ -638,7 +641,7 @@ body.lowfx #msg{animation:none !important}
   </div>
 </div>
 
-<!-- ===== TUTORIAL GUIDE (v3.36) ===== -->
+<!-- ===== TUTORIAL GUIDE (v3.37) ===== -->
 <div id="bg-tutorial-overlay" aria-live="polite">
   <div id="bg-tutorial-box">
     <div id="bg-tutorial-title"></div>
@@ -3487,6 +3490,6 @@ window.__applyPortableSaveData=async function(data){
     </div>
   </div>
 </div>
-<script src="board_game.js"></script>
+<script src="board_game.js?v=3.37"></script>
 </body>
 </html>
